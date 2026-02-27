@@ -1,20 +1,32 @@
 package com.yoki.zarqaproduction.ui.worker
 
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.ads.AdRequest
+import com.google.android.gms.ads.AdSize
+import com.google.android.gms.ads.AdView
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.yoki.zarqaproduction.BuildConfig
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.ui.worker.admin.AdminScreen
 import com.yoki.zarqaproduction.ui.worker.cutting.CuttingScreen
@@ -23,12 +35,26 @@ import com.yoki.zarqaproduction.ui.worker.steam.SteamScreen
 
 @Composable
 fun WorkerRouter(userProfile: UserProfile) {
-    when (userProfile.role) {
-        "kepala_cutting"                     -> CuttingScreen(userProfile = userProfile)
-        "kepala_jahit"                       -> JahitScreen(userProfile = userProfile)
-        "kepala_steam"                       -> SteamScreen(userProfile = userProfile)
-        "admin_gudang", "kepala_keluar"      -> AdminScreen(userProfile = userProfile)
-        else                                 -> UnauthorizedScreen()
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        bottomBar = {
+            WorkerBottomBannerAd(adUnitId = BuildConfig.ADMOB_WORKER_BANNER_UNIT_ID)
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (userProfile.role) {
+                "kepala_cutting" -> CuttingScreen(userProfile = userProfile)
+                "kepala_jahit" -> JahitScreen(userProfile = userProfile)
+                "kepala_steam" -> SteamScreen(userProfile = userProfile)
+                "admin_gudang", "kepala_keluar" -> AdminScreen(userProfile = userProfile)
+                else -> UnauthorizedScreen()
+            }
+        }
     }
 }
 
@@ -56,4 +82,32 @@ private fun UnauthorizedScreen() {
             }
         }
     }
+}
+
+@Composable
+private fun WorkerBottomBannerAd(adUnitId: String) {
+    val context = LocalContext.current
+    val adView = remember(context, adUnitId) {
+        AdView(context).apply {
+            setAdSize(AdSize.BANNER)
+            this.adUnitId = adUnitId
+            loadAd(AdRequest.Builder().build())
+        }
+    }
+
+    DisposableEffect(adView) {
+        onDispose { adView.destroy() }
+    }
+
+    AndroidView(
+        modifier = Modifier.fillMaxWidth(),
+        factory = {
+            adView.apply {
+                layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+            }
+        }
+    )
 }

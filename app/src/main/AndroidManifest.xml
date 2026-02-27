@@ -17,6 +17,10 @@
         <meta-data
             android:name="firebase_performance_logcat_enabled"
             android:value="true" />
+        <!-- Sample AdMob app ID: ca-app-pub-3940256099942544~3347511713 -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
 
         <!-- Auth entry point: Splash → Login -->
         <activity

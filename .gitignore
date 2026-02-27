@@ -17,3 +17,5 @@ app/google-services.json
 .env
 .env.*
 !.env.example
+*.jks
+*.keystore

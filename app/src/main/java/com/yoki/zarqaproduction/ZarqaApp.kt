@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import com.google.android.gms.ads.MobileAds
 import com.yoki.zarqaproduction.BuildConfig
 import com.yoki.zarqaproduction.util.AppAnalytics
 import timber.log.Timber
@@ -18,6 +19,7 @@ class ZarqaApp : Application() {
         }
 
         AppAnalytics.init(this)
+        MobileAds.initialize(this)
         createNotificationChannels()
     }
 
