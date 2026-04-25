@@ -29,9 +29,10 @@ class StokPotonganRepository {
             for (item in detail) {
                 if (item.jumlah_pcs <= 0) continue
 
-                val snap = col
+                val baseQuery = col
                     .whereEqualTo("model_id", modelId)
                     .whereEqualTo("ukuran", item.ukuran)
+                val snap = (if (namaWarna != null) baseQuery.whereEqualTo("nama_warna", namaWarna) else baseQuery)
                     .get()
                     .await()
 
