@@ -20,6 +20,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -77,6 +80,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun AdminScreen(
     userProfile: UserProfile,
+    unreadCount: Int = 0,
+    onOpenNotifications: () -> Unit = {},
     viewModel: AdminViewModel = viewModel()
 ) {
     val stokList by viewModel.stokList.collectAsStateWithLifecycle()
@@ -127,6 +132,13 @@ fun AdminScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 actions = {
+                    IconButton(onClick = onOpenNotifications) {
+                        BadgedBox(badge = {
+                            if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+                        }) {
+                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
+                        }
+                    }
                     IconButton(onClick = {
                         Firebase.auth.signOut()
                         (context as? WorkerActivity)?.finish()
@@ -384,7 +396,7 @@ private fun CatatKeluarTab(
                     ) {
                         WarnaChip(
                             namaWarna = selectedModelItems.firstOrNull()?.nama_warna,
-                            kodeHexWarna = selectedModelItems.firstOrNull()?.kode_hex_warna
+                            kodeHexWarna = selectedModelItems.firstOrNull()?.kode_hex_warna,
                         )
                         Text(
                             text = "Stok total: $totalAvailable pcs",

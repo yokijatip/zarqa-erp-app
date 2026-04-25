@@ -1,19 +1,25 @@
 package com.yoki.zarqaproduction.ui.worker.jahit
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.ListenerRegistration
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.repository.BatchRepository
+import com.yoki.zarqaproduction.util.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-class JahitViewModel : ViewModel() {
+class JahitViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val repository = BatchRepository()
     private var currentUid: String = ""
+    private var listener: ListenerRegistration? = null
+    private var knownIds = emptySet<String>()
 
     private val _batches = MutableStateFlow<List<BatchProduksi>>(emptyList())
     val batches: StateFlow<List<BatchProduksi>> = _batches
@@ -27,29 +33,40 @@ class JahitViewModel : ViewModel() {
     fun initialize(uid: String) {
         if (currentUid == uid) return
         currentUid = uid
-        loadBatches()
+        startListening()
     }
 
-    fun loadBatches() {
+    fun loadBatches() = startListening()
+
+    private fun startListening() {
         if (currentUid.isEmpty()) return
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
-            repository.getBatchByStatuses(listOf("CUTTING_DONE", "JAHIT_IN_PROGRESS"))
-                .onSuccess { all ->
-                    _batches.value = all.filter { batch ->
-                        when (batch.status) {
-                            // Hanya tampil jika sudah diassign ke saya oleh admin
-                            "CUTTING_DONE"     -> batch.penugasan?.jahit?.uid == currentUid
-                            "JAHIT_IN_PROGRESS" -> batch.penugasan?.jahit?.uid == currentUid
-                            else -> false
-                        }
+        _isLoading.value = true
+        _error.value = null
+        listener?.remove()
+        listener = repository.listenToBatchByStatuses(
+            statuses = listOf("CUTTING_DONE", "JAHIT_IN_PROGRESS")
+        ) { all ->
+            val filtered = all.filter { batch ->
+                when (batch.status) {
+                    "CUTTING_DONE"      -> batch.penugasan?.jahit?.uid == currentUid
+                    "JAHIT_IN_PROGRESS" -> batch.penugasan?.jahit?.uid == currentUid
+                    else -> false
+                }
+            }
+            // Notifikasi saat batch baru siap dijahit
+            if (knownIds.isNotEmpty()) {
+                filtered
+                    .filter { it.id !in knownIds && it.status == "CUTTING_DONE" }
+                    .forEach { batch ->
+                        NotificationHelper.showBatchNotification(
+                            context = appContext,
+                            title   = "Batch Siap Dijahit – ${batch.nama_model}",
+                            body    = "Cutting selesai. Siap untuk proses jahit. Total: ${batch.total_pcs} pcs."
+                        )
                     }
-                }
-                .onFailure {
-                    Timber.e(it, "Gagal load jahit batches")
-                    _error.value = "Gagal memuat data. Coba refresh."
-                }
+            }
+            knownIds = filtered.map { it.id }.toSet()
+            _batches.value = filtered
             _isLoading.value = false
         }
     }
@@ -63,7 +80,7 @@ class JahitViewModel : ViewModel() {
                 penugasanKey = "jahit",
                 uid          = uid,
                 nama         = nama
-            ).onSuccess { loadBatches(); onResult(true) }
+            ).onSuccess { onResult(true) }
              .onFailure { Timber.e(it, "Gagal mulai jahit"); onResult(false) }
         }
     }
@@ -86,10 +103,15 @@ class JahitViewModel : ViewModel() {
                 pcsReject          = pcsReject,
                 detailRejectUkuran = detailRejectUkuran,
                 catatan            = catatan
-            ).onSuccess { loadBatches(); onResult(true) }
+            ).onSuccess { onResult(true) }
              .onFailure { Timber.e(it, "Gagal selesai jahit"); onResult(false) }
         }
     }
 
     fun clearError() { _error.value = null }
+
+    override fun onCleared() {
+        super.onCleared()
+        listener?.remove()
+    }
 }

@@ -3,6 +3,7 @@ package com.yoki.zarqaproduction.data.repository
 import com.google.firebase.*
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.firestore
 
 import com.yoki.zarqaproduction.data.model.BarangKeluar
@@ -13,6 +14,25 @@ import timber.log.Timber
 class BarangJadiRepository {
 
     private val firestore = Firebase.firestore
+
+    /**
+     * Real-time listener stok barang jadi.
+     * Update otomatis setiap ada batch COMPLETED atau barang keluar dicatat.
+     * Panggil .remove() di onCleared() ViewModel.
+     */
+    fun listenToStokBarangJadi(onUpdate: (List<StokBarangJadi>) -> Unit): ListenerRegistration {
+        return firestore.collection("stok_barang_jadi")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Timber.e(error, "Error listener stok barang jadi")
+                    return@addSnapshotListener
+                }
+                val stok = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(StokBarangJadi::class.java)?.copy(id = doc.id)
+                } ?: emptyList()
+                onUpdate(stok)
+            }
+    }
 
     suspend fun getStokBarangJadi(): Result<List<StokBarangJadi>> {
         return try {

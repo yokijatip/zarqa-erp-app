@@ -1,19 +1,25 @@
 package com.yoki.zarqaproduction.ui.worker.steam
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.ListenerRegistration
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.repository.BatchRepository
+import com.yoki.zarqaproduction.util.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-class SteamViewModel : ViewModel() {
+class SteamViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val repository = BatchRepository()
     private var currentUid: String = ""
+    private var listener: ListenerRegistration? = null
+    private var knownIds = emptySet<String>()
 
     private val _batches = MutableStateFlow<List<BatchProduksi>>(emptyList())
     val batches: StateFlow<List<BatchProduksi>> = _batches
@@ -27,29 +33,40 @@ class SteamViewModel : ViewModel() {
     fun initialize(uid: String) {
         if (currentUid == uid) return
         currentUid = uid
-        loadBatches()
+        startListening()
     }
 
-    fun loadBatches() {
+    fun loadBatches() = startListening()
+
+    private fun startListening() {
         if (currentUid.isEmpty()) return
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
-            repository.getBatchByStatuses(listOf("JAHIT_DONE", "STEAM_IN_PROGRESS"))
-                .onSuccess { all ->
-                    _batches.value = all.filter { batch ->
-                        when (batch.status) {
-                            // Hanya tampil jika sudah diassign ke saya oleh admin
-                            "JAHIT_DONE"       -> batch.penugasan?.steam?.uid == currentUid
-                            "STEAM_IN_PROGRESS" -> batch.penugasan?.steam?.uid == currentUid
-                            else -> false
-                        }
+        _isLoading.value = true
+        _error.value = null
+        listener?.remove()
+        listener = repository.listenToBatchByStatuses(
+            statuses = listOf("JAHIT_DONE", "STEAM_IN_PROGRESS")
+        ) { all ->
+            val filtered = all.filter { batch ->
+                when (batch.status) {
+                    "JAHIT_DONE"        -> batch.penugasan?.steam?.uid == currentUid
+                    "STEAM_IN_PROGRESS" -> batch.penugasan?.steam?.uid == currentUid
+                    else -> false
+                }
+            }
+            // Notifikasi saat batch baru siap disteam
+            if (knownIds.isNotEmpty()) {
+                filtered
+                    .filter { it.id !in knownIds && it.status == "JAHIT_DONE" }
+                    .forEach { batch ->
+                        NotificationHelper.showBatchNotification(
+                            context = appContext,
+                            title   = "Batch Siap Disteam – ${batch.nama_model}",
+                            body    = "Jahit selesai. Siap untuk proses steam. Total: ${batch.total_pcs} pcs."
+                        )
                     }
-                }
-                .onFailure {
-                    Timber.e(it, "Gagal load steam batches")
-                    _error.value = "Gagal memuat data. Coba refresh."
-                }
+            }
+            knownIds = filtered.map { it.id }.toSet()
+            _batches.value = filtered
             _isLoading.value = false
         }
     }
@@ -63,7 +80,7 @@ class SteamViewModel : ViewModel() {
                 penugasanKey = "steam",
                 uid          = uid,
                 nama         = nama
-            ).onSuccess { loadBatches(); onResult(true) }
+            ).onSuccess { onResult(true) }
              .onFailure { Timber.e(it, "Gagal mulai steam"); onResult(false) }
         }
     }
@@ -86,10 +103,15 @@ class SteamViewModel : ViewModel() {
                 pcsReject          = pcsReject,
                 detailRejectUkuran = detailRejectUkuran,
                 catatan            = catatan
-            ).onSuccess { loadBatches(); onResult(true) }
+            ).onSuccess { onResult(true) }
              .onFailure { Timber.e(it, "Gagal selesai steam"); onResult(false) }
         }
     }
 
     fun clearError() { _error.value = null }
+
+    override fun onCleared() {
+        super.onCleared()
+        listener?.remove()
+    }
 }

@@ -5,8 +5,16 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import com.yoki.zarqaproduction.data.model.NotificationItem
+import com.yoki.zarqaproduction.data.repository.AuthRepository
+import com.yoki.zarqaproduction.data.repository.NotificationRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 class ZarqaMessagingService : FirebaseMessagingService() {
@@ -14,7 +22,11 @@ class ZarqaMessagingService : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
         super.onNewToken(token)
         Timber.d("FCM token baru: $token")
-        // TODO: kirim token ke server jika diperlukan untuk targeted notification
+        // Simpan token ke Firestore agar bisa dikirim notifikasi targeted
+        val uid = Firebase.auth.currentUser?.uid ?: return
+        CoroutineScope(Dispatchers.IO).launch {
+            AuthRepository().saveFcmToken(uid, token)
+        }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
@@ -30,6 +42,17 @@ class ZarqaMessagingService : FirebaseMessagingService() {
             ?: "Ada batch produksi baru untuk Anda"
 
         showNotification(title, body)
+
+        // Simpan ke riwayat notifikasi agar bisa dilihat di in-app inbox
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                NotificationRepository().simpanNotifikasi(
+                    uid = uid,
+                    item = NotificationItem(judul = title, pesan = body),
+                )
+            }
+        }
     }
 
     private fun showNotification(title: String, body: String) {

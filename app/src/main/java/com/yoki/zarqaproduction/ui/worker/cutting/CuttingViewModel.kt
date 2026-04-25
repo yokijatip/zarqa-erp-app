@@ -1,19 +1,25 @@
 package com.yoki.zarqaproduction.ui.worker.cutting
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.ListenerRegistration
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.repository.BatchRepository
+import com.yoki.zarqaproduction.util.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
-class CuttingViewModel : ViewModel() {
+class CuttingViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val appContext = application.applicationContext
     private val repository = BatchRepository()
     private var currentUid: String = ""
+    private var listener: ListenerRegistration? = null
+    private var knownIds = emptySet<String>()
 
     private val _batches = MutableStateFlow<List<BatchProduksi>>(emptyList())
     val batches: StateFlow<List<BatchProduksi>> = _batches
@@ -28,80 +34,89 @@ class CuttingViewModel : ViewModel() {
     fun initialize(uid: String) {
         if (currentUid == uid) return
         currentUid = uid
-        loadBatches()
+        startListening()
     }
 
-    fun loadBatches() {
+    /** Pull-to-refresh: restart listener agar sinkron ulang dari Firestore. */
+    fun loadBatches() = startListening()
+
+    private fun startListening() {
         if (currentUid.isEmpty()) return
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
-            repository.getBatchByStatuses(listOf("PENDING_CUTTING", "CUTTING_IN_PROGRESS"))
-                .onSuccess { all ->
-                    _batches.value = all.filter { batch ->
-                        when (batch.status) {
-                            // Hanya tampil jika sudah diassign ke saya oleh admin
-                            "PENDING_CUTTING"     -> batch.penugasan?.cutting?.uid == currentUid
-                            // Hanya tampil jika saya yang sedang mengerjakan
-                            "CUTTING_IN_PROGRESS" -> batch.penugasan?.cutting?.uid == currentUid
-                            else -> false
-                        }
+        _isLoading.value = true
+        _error.value = null
+        listener?.remove()
+        listener = repository.listenToBatchByStatuses(
+            statuses = listOf("PENDING_CUTTING", "CUTTING_IN_PROGRESS")
+        ) { all ->
+            val filtered = all.filter { batch ->
+                when (batch.status) {
+                    "PENDING_CUTTING"     -> batch.penugasan?.cutting?.uid == currentUid
+                    "CUTTING_IN_PROGRESS" -> batch.penugasan?.cutting?.uid == currentUid
+                    else -> false
+                }
+            }
+            // Notifikasi batch baru masuk antrian (skip load pertama saat knownIds masih kosong)
+            if (knownIds.isNotEmpty()) {
+                filtered
+                    .filter { it.id !in knownIds && it.status == "PENDING_CUTTING" }
+                    .forEach { batch ->
+                        NotificationHelper.showBatchNotification(
+                            context = appContext,
+                            title   = "Batch Baru – ${batch.nama_model}",
+                            body    = "Ada order cutting baru untuk Anda. Total: ${batch.total_pcs} pcs."
+                        )
                     }
-                }
-                .onFailure {
-                    Timber.e(it, "Gagal load cutting batches")
-                    _error.value = "Gagal memuat data. Coba refresh."
-                }
+            }
+            knownIds = filtered.map { it.id }.toSet()
+            _batches.value = filtered
             _isLoading.value = false
         }
     }
 
-    fun startCutting(batchId: String, uid: String, nama: String, onResult: (Boolean) -> Unit) {
+    fun startCutting(batchId: String, uid: String, nama: String, totalPcs: Int, onResult: (Boolean) -> Unit) {
         viewModelScope.launch {
             repository.startProcess(
-                batchId      = batchId,
-                statusDari   = "PENDING_CUTTING",
-                statusBaru   = "CUTTING_IN_PROGRESS",
-                penugasanKey = "cutting",
-                uid          = uid,
-                nama         = nama
-            ).onSuccess {
-                loadBatches()
-                onResult(true)
-            }.onFailure {
-                Timber.e(it, "Gagal mulai cutting")
-                onResult(false)
-            }
+                batchId            = batchId,
+                statusDari         = "PENDING_CUTTING",
+                statusBaru         = "CUTTING_IN_PROGRESS",
+                penugasanKey       = "cutting",
+                uid                = uid,
+                nama               = nama,
+                initialPcsSaatIni  = totalPcs
+            ).onSuccess { onResult(true) } // listener update UI otomatis
+             .onFailure { Timber.e(it, "Gagal mulai cutting"); onResult(false) }
         }
     }
 
     fun finishCutting(
         batchId: String, uid: String, nama: String,
-        pcsBerhasil: Int, pcsReject: Int,
+        pcsKeJahit: Int, pcsReject: Int,
         detailRejectUkuran: List<DetailUkuran>,
+        detailKeJahit: List<DetailUkuran>,
+        detailDisimpan: List<DetailUkuran>,
         catatan: String?,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
-            repository.finishProcess(
+            repository.finishCuttingProcess(
                 batchId            = batchId,
-                statusDari         = "CUTTING_IN_PROGRESS",
-                statusBaru         = "CUTTING_DONE",
                 uid                = uid,
                 nama               = nama,
-                pcsBerhasil        = pcsBerhasil,
+                pcsKeJahit         = pcsKeJahit,
                 pcsReject          = pcsReject,
                 detailRejectUkuran = detailRejectUkuran,
+                detailKeJahit      = detailKeJahit,
+                detailDisimpan     = detailDisimpan,
                 catatan            = catatan
-            ).onSuccess {
-                loadBatches()
-                onResult(true)
-            }.onFailure {
-                Timber.e(it, "Gagal selesai cutting")
-                onResult(false)
-            }
+            ).onSuccess { onResult(true) }
+             .onFailure { Timber.e(it, "Gagal selesai cutting"); onResult(false) }
         }
     }
 
     fun clearError() { _error.value = null }
+
+    override fun onCleared() {
+        super.onCleared()
+        listener?.remove()
+    }
 }

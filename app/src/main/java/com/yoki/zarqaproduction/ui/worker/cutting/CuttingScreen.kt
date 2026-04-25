@@ -18,7 +18,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,6 +66,9 @@ import kotlinx.coroutines.launch
 @Composable
 fun CuttingScreen(
     userProfile: UserProfile,
+    unreadCount: Int = 0,
+    onOpenNotifications: () -> Unit = {},
+    onOpenHasilKerja: () -> Unit = {},
     viewModel: CuttingViewModel = viewModel()
 ) {
     val batches by viewModel.batches.collectAsStateWithLifecycle()
@@ -79,6 +86,7 @@ fun CuttingScreen(
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var batchToFinish by remember { mutableStateOf<BatchProduksi?>(null) }
     val rejectPerUkuran = remember { mutableStateMapOf<String, String>() }
+    val keJahitPerUkuran = remember { mutableStateMapOf<String, String>() }
     var catatan by rememberSaveable { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
 
@@ -87,11 +95,14 @@ fun CuttingScreen(
         viewModel.initialize(userProfile.uid)
     }
 
-    // Inisialisasi reject per ukuran saat batch baru dipilih
+    // Inisialisasi reject dan ke-jahit per ukuran saat batch baru dipilih
     LaunchedEffect(batchToFinish) {
         rejectPerUkuran.clear()
+        keJahitPerUkuran.clear()
         batchToFinish?.detail_ukuran?.forEach { detail ->
             rejectPerUkuran[detail.ukuran] = "0"
+            // Default: semua pcs ke jahit
+            keJahitPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
         }
     }
 
@@ -121,6 +132,16 @@ fun CuttingScreen(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 actions = {
+                    IconButton(onClick = onOpenHasilKerja) {
+                        Icon(Icons.Outlined.History, contentDescription = "Hasil Kerja")
+                    }
+                    IconButton(onClick = onOpenNotifications) {
+                        BadgedBox(badge = {
+                            if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
+                        }) {
+                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
+                        }
+                    }
                     IconButton(onClick = {
                         Firebase.auth.signOut()
                         (context as? WorkerActivity)?.finish()
@@ -190,9 +211,10 @@ fun CuttingScreen(
                 TextButton(onClick = {
                     batchToStart = null
                     viewModel.startCutting(
-                        batchId = batch.id,
-                        uid     = userProfile.uid,
-                        nama    = userProfile.name
+                        batchId  = batch.id,
+                        uid      = userProfile.uid,
+                        nama     = userProfile.name,
+                        totalPcs = batch.total_pcs
                     ) { success ->
                         scope.launch {
                             snackbarHostState.showSnackbar(
@@ -239,6 +261,36 @@ fun CuttingScreen(
                 Spacer(modifier = Modifier.height(16.dp))
 
                 if (batch.detail_ukuran.isNotEmpty()) {
+                    // Ke Jahit per Ukuran
+                    Text(
+                        text = "Ke Jahit per Ukuran:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    batch.detail_ukuran.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { detail ->
+                                OutlinedTextField(
+                                    value = keJahitPerUkuran[detail.ukuran] ?: detail.jumlah_pcs.toString(),
+                                    onValueChange = { keJahitPerUkuran[detail.ukuran] = it },
+                                    label = { Text("Ke Jahit ${detail.ukuran}") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Reject per Ukuran
                     Text(
                         text = "Reject per Ukuran:",
                         style = MaterialTheme.typography.labelMedium,
@@ -253,7 +305,12 @@ fun CuttingScreen(
                             pair.forEach { detail ->
                                 OutlinedTextField(
                                     value = rejectPerUkuran[detail.ukuran] ?: "0",
-                                    onValueChange = { rejectPerUkuran[detail.ukuran] = it },
+                                    onValueChange = { input ->
+                                        rejectPerUkuran[detail.ukuran] = input
+                                        val rejectQty = input.toIntOrNull() ?: 0
+                                        val safeReject = rejectQty.coerceIn(0, detail.jumlah_pcs)
+                                        keJahitPerUkuran[detail.ukuran] = (detail.jumlah_pcs - safeReject).toString()
+                                    },
                                     label = { Text("Reject ${detail.ukuran}") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
@@ -266,13 +323,16 @@ fun CuttingScreen(
                     }
                 }
 
-                // PCS Berhasil otomatis
+                // Summary: Ke Jahit · Disimpan · Reject · Total
                 val totalReject = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                val pcsBerhasil = pcsBatas - totalReject
+                val totalKeJahit = batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
+                val totalDisimpan = pcsBatas - totalKeJahit - totalReject
+                val isOverflow = totalKeJahit + totalReject + totalDisimpan.coerceAtLeast(0) > pcsBatas ||
+                                 totalKeJahit < 0 || totalReject < 0 || totalDisimpan < 0
                 Text(
-                    text = "PCS Berhasil: $pcsBerhasil  ·  Reject: $totalReject  ·  Total: $pcsBatas pcs",
+                    text = "Ke Jahit: $totalKeJahit  ·  Disimpan: ${totalDisimpan.coerceAtLeast(0)}  ·  Reject: $totalReject  ·  Total: $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (pcsBerhasil < 0) MaterialTheme.colorScheme.error
+                    color = if (isOverflow) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -311,14 +371,30 @@ fun CuttingScreen(
 
                     androidx.compose.material3.Button(enabled = !needsSync, onClick = {
                         val totalRej = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                        val pcs = pcsBatas - totalRej
+                        val keJahit = batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
+                        val disimpan = pcsBatas - keJahit - totalRej
+
                         val detailReject = batch.detail_ukuran.mapNotNull { d ->
                             val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
                             if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                         }
+                        val detailKeJahit = batch.detail_ukuran.mapNotNull { d ->
+                            val qty = keJahitPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
+                            if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                        }
+                        // Detail disimpan = sisa (per ukuran: original - ke_jahit - reject)
+                        val detailDisimpan = batch.detail_ukuran.mapNotNull { d ->
+                            val keJahitQty = keJahitPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
+                            val rejQty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                            val simpan = d.jumlah_pcs - keJahitQty - rejQty
+                            if (simpan > 0) DetailUkuran(d.ukuran, simpan) else null
+                        }
+
                         when {
-                            pcs < 0 ->
-                                inputError = "Reject ($totalRej) melebihi jumlah batch"
+                            keJahit < 0 || totalRej < 0 || disimpan < 0 ->
+                                inputError = "Nilai tidak valid — pastikan ke jahit + reject tidak melebihi total batch"
+                            keJahit + totalRej > pcsBatas ->
+                                inputError = "Ke Jahit + Reject (${ keJahit + totalRej}) melebihi jumlah batch ($pcsBatas)"
                             else -> {
                                 val batchId = batch.id
                                 scope.launch { bottomSheetState.hide() }
@@ -327,9 +403,11 @@ fun CuttingScreen(
                                     batchId            = batchId,
                                     uid                = userProfile.uid,
                                     nama               = userProfile.name,
-                                    pcsBerhasil        = pcs,
+                                    pcsKeJahit         = keJahit,
                                     pcsReject          = totalRej,
                                     detailRejectUkuran = detailReject,
+                                    detailKeJahit      = detailKeJahit,
+                                    detailDisimpan     = detailDisimpan,
                                     catatan            = catatan.ifBlank { null }
                                 ) { success ->
                                     scope.launch {

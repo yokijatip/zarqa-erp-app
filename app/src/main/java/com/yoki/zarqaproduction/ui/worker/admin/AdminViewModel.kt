@@ -2,6 +2,7 @@ package com.yoki.zarqaproduction.ui.worker.admin
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.google.firebase.firestore.ListenerRegistration
 import com.yoki.zarqaproduction.data.model.BarangKeluar
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
 import com.yoki.zarqaproduction.data.repository.BarangJadiRepository
@@ -13,6 +14,7 @@ import timber.log.Timber
 class AdminViewModel : ViewModel() {
 
     private val repository = BarangJadiRepository()
+    private var listener: ListenerRegistration? = null
 
     private val _stokList = MutableStateFlow<List<StokBarangJadi>>(emptyList())
     val stokList: StateFlow<List<StokBarangJadi>> = _stokList
@@ -26,18 +28,17 @@ class AdminViewModel : ViewModel() {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
-    init { loadStok() }
+    init { startListening() }
 
-    fun loadStok() {
-        viewModelScope.launch {
-            _isLoading.value = true
-            _error.value = null
-            repository.getStokBarangJadi()
-                .onSuccess { _stokList.value = it }
-                .onFailure {
-                    Timber.e(it, "Gagal load stok barang jadi")
-                    _error.value = "Gagal memuat stok. Coba refresh."
-                }
+    /** Pull-to-refresh: restart listener agar sinkron ulang dari Firestore. */
+    fun loadStok() = startListening()
+
+    private fun startListening() {
+        _isLoading.value = true
+        _error.value = null
+        listener?.remove()
+        listener = repository.listenToStokBarangJadi { stok ->
+            _stokList.value = stok
             _isLoading.value = false
         }
     }
@@ -51,7 +52,7 @@ class AdminViewModel : ViewModel() {
             _isSubmitting.value = true
             repository.catatBarangKeluar(barangKeluar, stokIdPerUkuran)
                 .onSuccess {
-                    loadStok()
+                    // listener otomatis update stokList setelah Firestore write
                     onResult(true)
                 }.onFailure {
                     Timber.e(it, "Gagal catat barang keluar")
@@ -62,4 +63,9 @@ class AdminViewModel : ViewModel() {
     }
 
     fun clearError() { _error.value = null }
+
+    override fun onCleared() {
+        super.onCleared()
+        listener?.remove()
+    }
 }

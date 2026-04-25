@@ -9,9 +9,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.google.firebase.messaging.FirebaseMessaging
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.repository.AuthRepository
 import com.yoki.zarqaproduction.ui.theme.ZarqaProductionTheme
 import com.yoki.zarqaproduction.util.AppAnalytics
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class WorkerActivity : ComponentActivity() {
 
@@ -33,9 +38,22 @@ class WorkerActivity : ComponentActivity() {
         )
         AppAnalytics.logLoginSuccess(role = userProfile.role, uid = userProfile.uid)
 
+        // Simpan FCM token ke Firestore agar bisa menerima push notification
+        if (userProfile.uid.isNotEmpty()) {
+            saveFcmToken(userProfile.uid)
+        }
+
         setContent {
             ZarqaProductionTheme {
                 WorkerRouter(userProfile = userProfile)
+            }
+        }
+    }
+
+    private fun saveFcmToken(uid: String) {
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            lifecycleScope.launch(Dispatchers.IO) {
+                AuthRepository().saveFcmToken(uid, token)
             }
         }
     }

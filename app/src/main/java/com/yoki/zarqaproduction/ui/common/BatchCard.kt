@@ -77,7 +77,8 @@ fun BatchCard(
             ) {
                 WarnaChip(
                     namaWarna = batch.nama_warna,
-                    kodeHexWarna = batch.kode_hex_warna
+                    kodeHexWarna = batch.kode_hex_warna,
+                    kodeHexList = batch.kode_hex_list,
                 )
                 if (batch.createdAt != null) {
                     val daysSince = batch.createdAt.daysSince()
@@ -88,7 +89,7 @@ fun BatchCard(
                         else            -> "Hari ke-$daysSince"
                     }
                     Text(
-                        text = "$dateStr · $dayLabel",
+                        text = "$dateStr Â· $dayLabel",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -145,7 +146,10 @@ fun BatchCard(
 
             // Detail ukuran
             if (batch.detail_ukuran.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     batch.detail_ukuran.forEach { detail ->
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,

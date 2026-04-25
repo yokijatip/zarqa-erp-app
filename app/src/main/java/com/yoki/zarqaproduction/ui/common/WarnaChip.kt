@@ -20,13 +20,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun WarnaChip(namaWarna: String?, kodeHexWarna: String?) {
-    if (namaWarna == null || kodeHexWarna == null) return
+fun WarnaChip(
+    namaWarna: String?,
+    kodeHexWarna: String?,
+    kodeHexList: String? = null,
+) {
+    if (namaWarna == null) return
 
-    val color = try {
-        Color(android.graphics.Color.parseColor(kodeHexWarna))
-    } catch (e: Exception) {
-        Color.Gray
+    // Parse hex list from kode_hex_list (comma-separated), fallback to single kode_hex_warna
+    val hexCodes: List<String> = when {
+        !kodeHexList.isNullOrBlank() -> kodeHexList.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        !kodeHexWarna.isNullOrBlank() -> listOf(kodeHexWarna)
+        else -> emptyList()
+    }
+
+    val colors = hexCodes.map { hex ->
+        try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { Color.Gray }
     }
 
     Row(
@@ -36,13 +45,18 @@ fun WarnaChip(namaWarna: String?, kodeHexWarna: String?) {
             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(color)
-                .border(0.5.dp, Color.Black.copy(alpha = 0.2f), CircleShape)
-        )
+        colors.forEach { color ->
+            Box(
+                modifier = Modifier
+                    .size(12.dp)
+                    .clip(CircleShape)
+                    .background(color)
+                    .border(0.5.dp, Color.Black.copy(alpha = 0.2f), CircleShape)
+            )
+        }
+        if (colors.isEmpty()) {
+            // No hex at all — just show text
+        }
         Text(
             text = namaWarna,
             fontSize = 12.sp,

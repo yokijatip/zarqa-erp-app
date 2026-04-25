@@ -41,4 +41,15 @@ class AuthRepository {
     fun logout() {
         auth.signOut()
     }
+
+    suspend fun saveFcmToken(uid: String, token: String) {
+        try {
+            firestore.collection("users").document(uid)
+                .update("fcm_token", token)
+                .await()
+            Timber.d("FCM token disimpan untuk uid=$uid")
+        } catch (e: Exception) {
+            Timber.e(e, "Gagal simpan FCM token")
+        }
+    }
 }

@@ -50,6 +50,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     signingConfigs {
@@ -89,7 +92,7 @@ android {
                 "ADMOB_WORKER_BANNER_UNIT_ID",
                 "\"${releaseWorkerBannerAdUnitId ?: error("ADMOB_BANNER_WORKER_ID belum di-set di local.properties")}\""
             )
-            isMinifyEnabled = false
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
