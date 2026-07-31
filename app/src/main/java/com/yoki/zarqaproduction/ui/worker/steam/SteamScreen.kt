@@ -265,11 +265,11 @@ fun SteamScreen(
                     }
                 }
                 val totalReject = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                val pcsBerhasil = pcsBatas - totalReject
+                val pcsBerhasil = pcsBatas
                 Text(
                     text = "PCS Berhasil: $pcsBerhasil  ·  Reject: $totalReject  ·  Total: $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (pcsBerhasil < 0) MaterialTheme.colorScheme.error
+                    color = if (totalReject > pcsBatas) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
@@ -290,13 +290,13 @@ fun SteamScreen(
                         enabled = !needsSync,
                         onClick = {
                         val totalRej = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                        val pcs = pcsBatas - totalRej
+                        val pcs = pcsBatas
                         val detailReject = batch.detail_ukuran.mapNotNull { d ->
                             val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
                             if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                         }
                         when {
-                            pcs < 0 ->
+                            totalRej > pcsBatas ->
                                 inputError = "Reject ($totalRej) melebihi jumlah batch"
                             else -> {
                                 val batchId = batch.id

@@ -114,10 +114,16 @@ class BatchRepository {
             val pcsBatas = latestBatch.pcs_saat_ini ?: latestBatch.total_pcs
             val pcsDisimpan = detailDisimpan.sumOf { it.jumlah_pcs }
 
-            if (pcsKeJahit + pcsReject + pcsDisimpan > pcsBatas) {
+            if (pcsReject > pcsBatas) {
+                return Result.failure(
+                    IllegalArgumentException("Reject melebihi jumlah batch ($pcsBatas pcs)")
+                )
+            }
+
+            if (pcsKeJahit + pcsDisimpan > pcsBatas) {
                 return Result.failure(
                     IllegalArgumentException(
-                        "Total (ke jahit + disimpan + reject) melebihi jumlah batch ($pcsBatas pcs)"
+                        "Total (ke jahit + disimpan) melebihi jumlah batch ($pcsBatas pcs)"
                     )
                 )
             }
@@ -172,10 +178,11 @@ class BatchRepository {
                 }
             }
 
-            // Update batch: status CUTTING_DONE, pcs_saat_ini = pcsKeJahit
+            // Update batch: status CUTTING_DONE, pcs_saat_ini dan detail ukuran mengikuti hasil cutting aktual.
             ref.update(mapOf(
                 "status"       to "CUTTING_DONE",
                 "pcs_saat_ini" to pcsKeJahit,
+                "detail_ukuran" to detailKeJahit.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "updatedAt"    to FieldValue.serverTimestamp()
             )).await()
 
@@ -244,11 +251,11 @@ class BatchRepository {
                 if (pcsReject > pcsLimit) {
                     throw IllegalArgumentException("Reject melebihi jumlah batch")
                 }
-                if (pcsBerhasil + pcsReject > pcsLimit) {
-                    throw IllegalArgumentException("PCS berhasil + reject melebihi jumlah batch")
+                if (pcsBerhasil > pcsLimit) {
+                    throw IllegalArgumentException("PCS berhasil melebihi jumlah batch")
                 }
 
-                val safePcsBerhasil = minOf(pcsBerhasil, pcsLimit - pcsReject)
+                val safePcsBerhasil = minOf(pcsBerhasil, pcsLimit)
 
                 transaction.update(ref, mapOf(
                     "status"       to statusBaru,

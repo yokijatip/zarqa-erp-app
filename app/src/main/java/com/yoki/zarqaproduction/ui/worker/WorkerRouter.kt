@@ -105,7 +105,7 @@ fun WorkerRouter(
                     onOpenNotifications = { showNotifications = true },
                     onOpenHasilKerja    = { showHasilKerja = true },
                 )
-                "admin_gudang", "kepala_keluar" -> AdminScreen(
+                "admin_gudang" -> AdminScreen(
                     userProfile = userProfile,
                     unreadCount = unreadCount,
                     onOpenNotifications = { showNotifications = true },
