@@ -4,8 +4,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.firestore
-import com.yoki.zarqaproduction.data.model.BatchProduksi
-import com.yoki.zarqaproduction.data.model.DetailUkuran
+import com.yoki.zarqaproduction.data.model.*
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 
@@ -103,7 +102,8 @@ class BatchRepository {
         detailRejectUkuran: List<DetailUkuran>,
         detailKeJahit: List<DetailUkuran>,
         detailDisimpan: List<DetailUkuran>,
-        catatan: String?
+        catatan: String?,
+        kainDipakai: List<com.yoki.zarqaproduction.data.model.KainDigunakan>?
     ): Result<Unit> {
         return try {
             val ref = firestore.collection("batch_produksi").document(batchId)
@@ -128,9 +128,17 @@ class BatchRepository {
                 )
             }
 
+            // Effective kain list: gunakan input dari UI jika diberikan, atau fallback ke kain_digunakan di batch
+            val originalKainList = latestBatch.kain_digunakan
+            val effectiveKainList = if (!kainDipakai.isNullOrEmpty()) {
+                kainDipakai
+            } else {
+                originalKainList
+            }
+
             // Kurangi stok kain (hanya batch cutting original, bukan dari_potongan)
             if (!latestBatch.dari_potongan) {
-                val kainList = latestBatch.kain_digunakan.filter { it.jumlah_dipakai > 0 }
+                val kainList = effectiveKainList.filter { it.jumlah_dipakai > 0 }
                 if (kainList.isNotEmpty()) {
                     firestore.runTransaction { transaction ->
                         // Baca semua stok kain dulu (reads harus sebelum writes)
@@ -142,33 +150,53 @@ class BatchRepository {
                         // Validasi stok
                         kainSnaps.forEachIndexed { i, snap ->
                             if (!snap.exists())
-                                throw IllegalStateException("Kain '${kainList[i].nama_kain}' tidak ditemukan (id: ${kainList[i].kain_id})")
+                                throw IllegalStateException("Kain '${kainList[i].kain_id}' tidak ditemukan (id: ${kainList[i].kain_id})")
                             val stok = snap.getDouble("stok_tersedia") ?: 0.0
                             if (stok < kainList[i].jumlah_dipakai)
                                 throw IllegalStateException(
-                                    "Stok kain '${kainList[i].nama_kain}' tidak mencukupi " +
+                                    "Stok kain '${kainList[i].kain_id}' tidak mencukupi " +
                                     "(tersedia: $stok, dibutuhkan: ${kainList[i].jumlah_dipakai})"
                                 )
                         }
 
                         // Kurangi stok + tulis riwayat
+                        val batchKainToSave = mutableListOf<Map<String, Any>>()
                         kainSnaps.forEachIndexed { i, snap ->
                             val stokTersedia = snap.getDouble("stok_tersedia") ?: 0.0
                             val stokTerpakai = snap.getDouble("stok_terpakai") ?: 0.0
-                            val stokBaru = stokTersedia - kainList[i].jumlah_dipakai
+                            val jumlahDipakai = kainList[i].jumlah_dipakai
+                            val stokBaru = stokTersedia - jumlahDipakai
+
                             transaction.update(kainRefs[i], mapOf(
                                 "stok_tersedia" to stokBaru,
-                                "stok_terpakai" to stokTerpakai + kainList[i].jumlah_dipakai,
+                                "stok_terpakai" to stokTerpakai + jumlahDipakai,
                                 "updatedAt"     to FieldValue.serverTimestamp()
                             ))
                             val riwayatRef = kainRefs[i].collection("riwayat").document()
                             transaction.set(riwayatRef, mapOf(
                                 "tipe"        to "pemakaian_produksi",
-                                "jumlah"      to kainList[i].jumlah_dipakai,
+                                "jumlah"      to jumlahDipakai,
                                 "stok_sebelum" to stokTersedia,
                                 "stok_sesudah" to stokBaru,
                                 "catatan"     to "Batch produksi: ${latestBatch.nama_model}",
                                 "timestamp"   to FieldValue.serverTimestamp()
+                            ))
+
+                            // Ambil nama/satuan dari snap jika tersedia
+                            val nama = snap.getString("nama_kain") ?: kainList[i].nama_kain
+                            val satuan = snap.getString("satuan") ?: kainList[i].satuan
+                            batchKainToSave.add(mapOf(
+                                "kain_id" to kainList[i].kain_id,
+                                "nama_kain" to nama,
+                                "satuan" to satuan,
+                                "jumlah_dipakai" to jumlahDipakai
+                            ))
+                        }
+
+                        // Simpan kain_digunakan di dokumen batch (jika input diberikan atau untuk mencerminkan pengurangan stok)
+                        if (kainList.isNotEmpty()) {
+                            transaction.update(ref, mapOf(
+                                "kain_digunakan" to batchKainToSave
                             ))
                         }
                     }.await()
@@ -179,15 +207,20 @@ class BatchRepository {
             }
 
             // Update batch: status CUTTING_DONE, pcs_saat_ini dan detail ukuran mengikuti hasil cutting aktual.
-            ref.update(mapOf(
+            val updateMap = mutableMapOf<String, Any>(
                 "status"       to "CUTTING_DONE",
                 "pcs_saat_ini" to pcsKeJahit,
                 "detail_ukuran" to detailKeJahit.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "updatedAt"    to FieldValue.serverTimestamp()
-            )).await()
+            )
+            // jika ada input kain, simpan ringkasan total yard di batch juga
+            val totalYard = effectiveKainList.sumOf { it.jumlah_dipakai }
+            if (totalYard > 0.0) updateMap["kain_total_yard"] = totalYard
+
+            ref.update(updateMap).await()
 
             // Tulis riwayat proses
-            ref.collection("riwayat_proses").add(mapOf(
+            val riwayatMap = mutableMapOf<String, Any?>(
                 "tipe"                   to "status_update",
                 "status_dari"            to "CUTTING_IN_PROGRESS",
                 "status_ke"              to "CUTTING_DONE",
@@ -200,7 +233,13 @@ class BatchRepository {
                 "disimpan_per_ukuran"    to detailDisimpan.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "catatan"                to catatan,
                 "timestamp"              to FieldValue.serverTimestamp()
-            )).await()
+            )
+            if (totalYard > 0.0) riwayatMap["kain_total_yard"] = totalYard
+            if (!kainDipakai.isNullOrEmpty()) {
+                riwayatMap["kain_digunakan"] = effectiveKainList.map { mapOf("kain_id" to it.kain_id, "nama_kain" to it.nama_kain, "satuan" to it.satuan, "jumlah_dipakai" to it.jumlah_dipakai) }
+            }
+
+            ref.collection("riwayat_proses").add(riwayatMap).await()
 
             // Jika ada sisa yang disimpan, tambah ke stok potongan
             if (detailDisimpan.isNotEmpty()) {
@@ -216,6 +255,22 @@ class BatchRepository {
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Gagal selesai cutting process")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun listStokKain(): Result<List<com.yoki.zarqaproduction.data.model.StokKain>> {
+        return try {
+            val snapshot = firestore.collection("stok_kain").get().await()
+            val list = snapshot.documents.map { doc ->
+                val nama = doc.getString("nama_kain") ?: ""
+                val satuan = doc.getString("satuan") ?: ""
+                val stok = doc.getDouble("stok_tersedia") ?: 0.0
+                com.yoki.zarqaproduction.data.model.StokKain(doc.id, nama, satuan, stok)
+            }
+            Result.success(list)
+        } catch (e: Exception) {
+            Timber.e(e, "Gagal mengambil daftar stok_kain")
             Result.failure(e)
         }
     }

@@ -4,8 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.ListenerRegistration
-import com.yoki.zarqaproduction.data.model.BatchProduksi
-import com.yoki.zarqaproduction.data.model.DetailUkuran
+import com.yoki.zarqaproduction.data.model.*
 import com.yoki.zarqaproduction.data.repository.BatchRepository
 import com.yoki.zarqaproduction.util.NotificationHelper
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +87,17 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private val _stokKain = MutableStateFlow<List<StokKain>>(emptyList())
+    val stokKain: StateFlow<List<StokKain>> = _stokKain
+
+    fun loadStokKain() {
+        viewModelScope.launch {
+            repository.listStokKain()
+                .onSuccess { _stokKain.value = it }
+                .onFailure { Timber.e(it, "Gagal load stok_kain") }
+        }
+    }
+
     fun finishCutting(
         batchId: String, uid: String, nama: String,
         pcsKeJahit: Int, pcsReject: Int,
@@ -95,6 +105,7 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
         detailKeJahit: List<DetailUkuran>,
         detailDisimpan: List<DetailUkuran>,
         catatan: String?,
+        kainDipakai: List<KainDigunakan>?,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
@@ -107,7 +118,8 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
                 detailRejectUkuran = detailRejectUkuran,
                 detailKeJahit      = detailKeJahit,
                 detailDisimpan     = detailDisimpan,
-                catatan            = catatan
+                catatan            = catatan,
+                kainDipakai        = kainDipakai
             ).onSuccess { onResult(true) }
              .onFailure { Timber.e(it, "Gagal selesai cutting"); onResult(false) }
         }

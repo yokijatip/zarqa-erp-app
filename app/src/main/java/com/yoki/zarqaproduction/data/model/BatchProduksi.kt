@@ -44,3 +44,10 @@ data class PenugasanWorker(
     val uid: String = "",
     val nama: String = ""
 )
+
+data class StokKain(
+    val id: String = "",
+    val nama_kain: String = "",
+    val satuan: String = "",
+    val stok_tersedia: Double = 0.0
+)

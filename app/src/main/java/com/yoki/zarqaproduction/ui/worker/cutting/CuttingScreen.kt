@@ -89,6 +89,16 @@ fun CuttingScreen(
     var catatan by rememberSaveable { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
 
+    // Stok kain / pemilihan kain dipakai (maks 2)
+    val stokKainList by viewModel.stokKain.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { viewModel.loadStokKain() }
+    var selectedKain1Id by rememberSaveable { mutableStateOf("") }
+    var kain1YardStr by rememberSaveable { mutableStateOf("") }
+    var expandedKain1 by remember { mutableStateOf(false) }
+    var selectedKain2Id by rememberSaveable { mutableStateOf("") }
+    var kain2YardStr by rememberSaveable { mutableStateOf("") }
+    var expandedKain2 by remember { mutableStateOf(false) }
+
     // Inisialisasi ViewModel dengan uid user
     LaunchedEffect(userProfile.uid) {
         viewModel.initialize(userProfile.uid)
@@ -307,6 +317,18 @@ fun CuttingScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 OutlinedTextField(
+                    value = kainTotalYardStr,
+                    onValueChange = { kainTotalYardStr = it },
+                    label = { Text("Total Kain Dipakai (yard)") },
+                    placeholder = { Text("Contoh: 12.5") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                OutlinedTextField(
                     value = catatan,
                     onValueChange = { catatan = it },
                     label = { Text("Catatan (opsional)") },
@@ -343,6 +365,7 @@ fun CuttingScreen(
                                 inputError = "Hasil cutting ($hasilCutting) melebihi jumlah batch ($pcsBatas)"
                             else -> {
                                 val batchId = batch.id
+                                val kainTotalYard = kainTotalYardStr.toDoubleOrNull()
                                 scope.launch { bottomSheetState.hide() }
                                 batchToFinish = null
                                 viewModel.finishCutting(
@@ -354,7 +377,8 @@ fun CuttingScreen(
                                     detailRejectUkuran = detailReject,
                                     detailKeJahit      = detailKeJahit,
                                     detailDisimpan     = detailDisimpan,
-                                    catatan            = catatan.ifBlank { null }
+                                    catatan            = catatan.ifBlank { null },
+                                    kainTotalYard      = kainTotalYard
                                 ) { success ->
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
