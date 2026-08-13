@@ -85,6 +85,42 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Setor jahit parsial — pcs berhasil pindah ke batch child JAHIT_DONE,
+     * sisanya tetap di batch utama (masih JAHIT_IN_PROGRESS).
+     */
+    fun submitJahitPartial(
+        batchId: String, uid: String, nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.submitJahitPartial(batchId, uid, nama, detailBerhasil, detailReject, catatan)
+                .onSuccess { onResult(true) }
+                .onFailure { Timber.e(it, "Gagal setor parsial jahit"); onResult(false) }
+        }
+    }
+
+    /**
+     * Selesaikan jahit final — batch utama pindah ke JAHIT_DONE.
+     */
+    fun submitJahitFinal(
+        batchId: String, uid: String, nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.submitJahitFinal(batchId, uid, nama, detailBerhasil, detailReject, catatan)
+                .onSuccess { onResult(true) }
+                .onFailure { Timber.e(it, "Gagal selesai jahit"); onResult(false) }
+        }
+    }
+
+    @Deprecated("Digunakan untuk fallback. Gunakan submitJahitPartial / submitJahitFinal.")
     fun finishJahit(
         batchId: String, uid: String, nama: String,
         pcsBerhasil: Int, pcsReject: Int,

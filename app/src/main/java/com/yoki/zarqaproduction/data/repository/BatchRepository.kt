@@ -51,6 +51,120 @@ class BatchRepository {
     }
 
     /**
+     * One-shot listener batch yang sudah selesai (CUTTING_DONE, STEAM_DONE, COMPLETED).
+     * Dipakai di halaman admin untuk rekap hasil produksi.
+     */
+    fun listenToBatchSelesai(
+        limit: Long = 100,
+        onUpdate: (List<BatchProduksi>) -> Unit
+    ): ListenerRegistration {
+        return firestore.collection("batch_produksi")
+            .whereIn("status", listOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE", "COMPLETED"))
+            .orderBy("updatedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+            .limit(limit)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    Timber.e(error, "Error listener batch selesai")
+                    return@addSnapshotListener
+                }
+                val batches = snapshot?.documents?.mapNotNull { doc ->
+                    doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id)
+                } ?: emptyList()
+                onUpdate(batches)
+            }
+    }
+
+    /**
+     * Buat batch cutting baru dari admin gudang.
+     * Status awal = PENDING_CUTTING. Penugasan cutting langsung di-set supaya
+     * operator cutting tahu dia yang bertanggung jawab. Stok kain belum dikurangi
+     * (pengurangan terjadi saat cutting dimulai).
+     */
+    suspend fun createBatchCutting(
+        model: com.yoki.zarqaproduction.data.model.ModelBaju,
+        warnaId: String?,
+        warnaNama: String?,
+        warnaHex: String?,
+        detailUkuran: List<DetailUkuran>,
+        penugasanCutting: PenugasanWorker?,
+        catatanAdmin: String?,
+        dibuatOlehUid: String
+    ): Result<String> = runCatching {
+        if (detailUkuran.isEmpty()) {
+            throw IllegalArgumentException("Detail ukuran tidak boleh kosong")
+        }
+        val totalPcs = detailUkuran.sumOf { it.jumlah_pcs }
+        if (totalPcs <= 0) {
+            throw IllegalArgumentException("Total pcs harus lebih dari 0")
+        }
+
+        val batchRef = firestore.collection("batch_produksi").document()
+        val data = mutableMapOf<String, Any?>(
+            "model_id" to model.id,
+            "nama_model" to model.nama_model,
+            "detail_ukuran" to detailUkuran.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+            "total_pcs" to totalPcs,
+            "pcs_saat_ini" to totalPcs,
+            "kain_digunakan" to emptyList<Map<String, Any>>(),
+            "dari_potongan" to false,
+            "status" to "PENDING_CUTTING",
+            "dibuat_oleh" to dibuatOlehUid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (!warnaNama.isNullOrBlank()) {
+            data["nama_warna"] = warnaNama
+        }
+        if (!warnaHex.isNullOrBlank()) {
+            data["kode_hex_warna"] = warnaHex
+        }
+        if (!catatanAdmin.isNullOrBlank()) {
+            data["catatan_admin"] = catatanAdmin
+        }
+        if (penugasanCutting != null) {
+            data["penugasan"] = mapOf(
+                "cutting" to mapOf("uid" to penugasanCutting.uid, "nama" to penugasanCutting.nama)
+            )
+        }
+        batchRef.set(data).await()
+
+        // Riwayat awal: status dibuat oleh admin
+        batchRef.collection("riwayat_proses").add(mapOf(
+            "tipe" to "status_update",
+            "status_dari" to "",
+            "status_ke" to "PENDING_CUTTING",
+            "updated_by_uid" to dibuatOlehUid,
+            "updated_by_nama" to "Admin Gudang",
+            "pcs_berhasil" to 0,
+            "pcs_reject" to 0,
+            "catatan" to (catatanAdmin ?: "Order cutting dibuat oleh admin"),
+            "timestamp" to FieldValue.serverTimestamp()
+        )).await()
+
+        batchRef.id
+    }
+
+    suspend fun createBatchCuttingAdmin(
+        model: com.yoki.zarqaproduction.data.model.ModelBaju,
+        warnaId: String?,
+        warnaNama: String?,
+        warnaHex: String?,
+        detailUkuran: List<DetailUkuran>,
+        penugasanCutting: PenugasanWorker?,
+        catatanAdmin: String?,
+        dibuatOlehUid: String
+    ): Result<String> = createBatchCutting(
+        model = model,
+        warnaId = warnaId,
+        warnaNama = warnaNama,
+        warnaHex = warnaHex,
+        detailUkuran = detailUkuran,
+        penugasanCutting = penugasanCutting,
+        catatanAdmin = catatanAdmin,
+        dibuatOlehUid = dibuatOlehUid
+    )
+
+    /**
      * Mulai proses: update status + simpan penugasan + tulis riwayat
      * [penugasanKey] = "cutting" | "jahit" | "steam"
      */
@@ -228,6 +342,7 @@ class BatchRepository {
                 "updated_by_nama"        to nama,
                 "pcs_berhasil"           to pcsKeJahit,
                 "pcs_reject"             to pcsReject,
+                "detail_ukuran"          to detailKeJahit.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "reject_per_ukuran"      to detailRejectUkuran.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "ke_jahit_per_ukuran"    to detailKeJahit.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "disimpan_per_ukuran"    to detailDisimpan.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
@@ -264,9 +379,18 @@ class BatchRepository {
             val snapshot = firestore.collection("stok_kain").get().await()
             val list = snapshot.documents.map { doc ->
                 val nama = doc.getString("nama_kain") ?: ""
+                val namaWarna = doc.getString("nama_warna")
+                val kodeHexWarna = doc.getString("kode_hex_warna")
                 val satuan = doc.getString("satuan") ?: ""
                 val stok = doc.getDouble("stok_tersedia") ?: 0.0
-                com.yoki.zarqaproduction.data.model.StokKain(doc.id, nama, satuan, stok)
+                com.yoki.zarqaproduction.data.model.StokKain(
+                    id = doc.id,
+                    nama_kain = nama,
+                    nama_warna = namaWarna,
+                    kode_hex_warna = kodeHexWarna,
+                    satuan = satuan,
+                    stok_tersedia = stok
+                )
             }
             Result.success(list)
         } catch (e: Exception) {
@@ -318,8 +442,10 @@ class BatchRepository {
                     "updatedAt"    to FieldValue.serverTimestamp()
                 ))
 
+                val attribusi = resolveRejectAttribusi(latestBatch, statusDari)
+
                 val riwayatRef = ref.collection("riwayat_proses").document()
-                transaction.set(riwayatRef, mapOf(
+                val riwayatMap = mutableMapOf<String, Any?>(
                     "tipe"              to "status_update",
                     "status_dari"       to statusDari,
                     "status_ke"         to statusBaru,
@@ -327,15 +453,489 @@ class BatchRepository {
                     "updated_by_nama"   to nama,
                     "pcs_berhasil"      to safePcsBerhasil,
                     "pcs_reject"        to pcsReject,
+                    "detail_ukuran"     to latestBatch.detail_ukuran.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                     "reject_per_ukuran" to detailRejectUkuran.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                     "catatan"           to catatan,
                     "timestamp"         to FieldValue.serverTimestamp()
-                ))
+                )
+                attribusi?.let { riwayatMap["reject_attribusi"] = mapOf("divisi" to it.divisi, "uid" to it.uid, "nama" to it.nama) }
+                transaction.set(riwayatRef, riwayatMap)
+
+                if (pcsReject > 0 && detailRejectUkuran.isNotEmpty()) {
+                    createRejectItemsInTransaction(transaction, latestBatch, statusDari, detailRejectUkuran, uid, nama, catatan, attribusi)
+                }
             }.await()
             Result.success(Unit)
         } catch (e: Exception) {
             Timber.e(e, "Gagal selesai proses $statusBaru")
             Result.failure(e)
         }
+    }
+
+    /**
+     * Resolusi attributsi reject: kalau reject datang dari Steam, sebenarnya
+     * itu cacat jahit — jadi lempar ke penjahit supaya performanya tercatat
+     * di orang yang benar, bukan ke operator Steam.
+     */
+    private fun resolveRejectAttribusi(batch: BatchProduksi, asalProses: String): RejectAttribusi? {
+        val fromSteam = asalProses == "STEAM_IN_PROGRESS" || asalProses == "STEAM_DONE"
+        if (fromSteam && batch.penugasan?.jahit != null) {
+            return RejectAttribusi(
+                divisi = "Jahit",
+                uid = batch.penugasan.jahit.uid,
+                nama = batch.penugasan.jahit.nama
+            )
+        }
+        return null
+    }
+
+    /**
+     * Buat dokumen reject_items di dalam transaksi aktif, satu per ukuran.
+     * Dipakai setiap kali ada detail_reject > 0 di event setoran.
+     */
+    private fun createRejectItemsInTransaction(
+        transaction: com.google.firebase.firestore.Transaction?,
+        batch: BatchProduksi,
+        asalProses: String,
+        detailReject: List<DetailUkuran>,
+        uid: String,
+        nama: String,
+        catatan: String?,
+        attribusi: RejectAttribusi?
+    ) {
+        for (item in detailReject) {
+            if (item.jumlah_pcs <= 0) continue
+            val ref = firestore.collection("reject_items").document()
+            val data = mutableMapOf<String, Any?>(
+                "batch_id" to batch.id,
+                "model_id" to batch.model_id,
+                "nama_model" to batch.nama_model,
+                "ukuran" to item.ukuran,
+                "jumlah" to item.jumlah_pcs,
+                "jumlah_diperbaiki" to 0,
+                "jumlah_gagal" to 0,
+                "status" to "pending",
+                "asal_proses" to asalProses,
+                "dicatat_oleh_uid" to uid,
+                "dicatat_oleh_nama" to nama
+            )
+            batch.nama_warna?.let { data["nama_warna"] = it }
+            batch.kode_hex_warna?.let { data["kode_hex_warna"] = it }
+            catatan?.trim()?.let { if (it.isNotEmpty()) data["catatan"] = it }
+            attribusi?.let { data["attribusi_penyebab"] = mapOf("divisi" to it.divisi, "uid" to it.uid, "nama" to it.nama) }
+            data["createdAt"] = FieldValue.serverTimestamp()
+            data["updatedAt"] = FieldValue.serverTimestamp()
+            if (transaction != null) {
+                transaction.set(ref, data)
+            } else {
+                ref.set(data)
+            }
+        }
+    }
+
+    /**
+     * Setor jahit PARSIAL: buat batch child dengan status JAHIT_DONE untuk pcs berhasil,
+     * sisanya tetap di batch utama (masih JAHIT_IN_PROGRESS). Reject dicatat di reject_items.
+     */
+    suspend fun submitJahitPartial(
+        batchId: String,
+        uid: String,
+        nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?
+    ): Result<String?> = runCatching {
+        val ref = firestore.collection("batch_produksi").document(batchId)
+        val childRef = firestore.collection("batch_produksi").document()
+        val sourceRiwayatRef = ref.collection("riwayat_proses").document()
+        val childRiwayatRef = childRef.collection("riwayat_proses").document()
+        var createdChildId: String? = null
+
+        firestore.runTransaction { transaction ->
+            val snap = transaction.get(ref)
+            val batch = snap.toObject(BatchProduksi::class.java)
+                ?: throw IllegalStateException("Batch tidak ditemukan")
+            if (batch.status != "JAHIT_IN_PROGRESS") {
+                throw IllegalStateException("Setor parsial hanya bisa dari status Sedang Jahit")
+            }
+
+            val berhasilBySize = detailBerhasil.associate { it.ukuran to it.jumlah_pcs }
+            val rejectBySize = detailReject.associate { it.ukuran to it.jumlah_pcs }
+            val remainingDetail = batch.detail_ukuran
+                .map { du ->
+                    DetailUkuran(
+                        ukuran = du.ukuran,
+                        jumlah_pcs = du.jumlah_pcs - (berhasilBySize[du.ukuran] ?: 0) - (rejectBySize[du.ukuran] ?: 0)
+                    )
+                }
+                .filter { it.jumlah_pcs > 0 }
+            val childDetail = batch.detail_ukuran
+                .map { du -> DetailUkuran(du.ukuran, berhasilBySize[du.ukuran] ?: 0) }
+                .filter { it.jumlah_pcs > 0 }
+
+            val totalBerhasil = childDetail.sumOf { it.jumlah_pcs }
+            val totalReject = detailReject.sumOf { it.jumlah_pcs }
+            val totalRemaining = remainingDetail.sumOf { it.jumlah_pcs }
+
+            if (totalBerhasil <= 0 && totalReject <= 0) {
+                throw IllegalArgumentException("Isi minimal 1 pcs berhasil atau reject")
+            }
+            if (totalRemaining <= 0) {
+                throw IllegalStateException("Gunakan Selesaikan Jahit untuk setoran terakhir")
+            }
+            for (du in batch.detail_ukuran) {
+                val used = (berhasilBySize[du.ukuran] ?: 0) + (rejectBySize[du.ukuran] ?: 0)
+                if (used < 0 || used > du.jumlah_pcs) {
+                    throw IllegalArgumentException("Jumlah ukuran ${du.ukuran} melebihi sisa pekerjaan")
+                }
+            }
+
+            transaction.update(ref, mapOf(
+                "detail_ukuran" to remainingDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                "pcs_saat_ini" to totalRemaining,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+
+            transaction.set(sourceRiwayatRef, mapOf(
+                "tipe" to "setor_proses",
+                "status_dari" to batch.status,
+                "status_ke" to batch.status,
+                "updated_by_uid" to uid,
+                "updated_by_nama" to nama,
+                "pcs_berhasil" to totalBerhasil,
+                "pcs_reject" to totalReject,
+                "detail_reject" to detailReject.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                "catatan" to "Setor parsial $totalBerhasil pcs" + (if (totalReject > 0) ", $totalReject reject" else ""),
+                "timestamp" to FieldValue.serverTimestamp()
+            ))
+
+            if (totalReject > 0) {
+                createRejectItemsInTransaction(transaction, batch, batch.status, detailReject, uid, nama, catatan, null)
+            }
+
+            if (totalBerhasil > 0) {
+                val childData = mutableMapOf<String, Any?>(
+                    "model_id" to batch.model_id,
+                    "nama_model" to batch.nama_model,
+                    "detail_ukuran" to childDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                    "total_pcs" to totalBerhasil,
+                    "pcs_saat_ini" to totalBerhasil,
+                    "status" to "JAHIT_DONE",
+                    "sumber_batch_id" to batch.id,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.nama_warna?.let { childData["nama_warna"] = it }
+                batch.kode_hex_warna?.let { childData["kode_hex_warna"] = it }
+                batch.kode_hex_list?.let { childData["kode_hex_list"] = it }
+                batch.dibuat_oleh.takeIf { it.isNotEmpty() }?.let { childData["dibuat_oleh"] = it }
+                batch.catatan_admin?.let { childData["catatan_admin"] = it }
+                batch.penugasan?.let { p ->
+                    val penMap = mutableMapOf<String, Any?>()
+                    p.cutting?.let { penMap["cutting"] = mapOf("uid" to it.uid, "nama" to it.nama) }
+                    p.jahit?.let { penMap["jahit"] = mapOf("uid" to it.uid, "nama" to it.nama) }
+                    penMap["jahit"] = mapOf("uid" to uid, "nama" to nama)
+                    childData["penugasan"] = penMap
+                }
+                batch.sumber_cutting?.let {
+                    if (it.isNotEmpty()) childData["sumber_cutting"] = it.map { sc ->
+                        val m = mutableMapOf<String, Any?>(
+                            "batch_id" to sc.batch_id,
+                            "nama_model" to sc.nama_model
+                        )
+                        sc.nama_warna?.let { w -> m["nama_warna"] = w }
+                        sc.ukuran?.let { u -> m["ukuran"] = u }
+                        sc.jumlah_pcs?.let { j -> m["jumlah_pcs"] = j }
+                        sc.penugasan?.let { pt ->
+                            pt.cutting?.let { c -> m["penugasan"] = mapOf("cutting" to mapOf("uid" to c.uid, "nama" to c.nama)) }
+                        }
+                        m
+                    }
+                }
+                transaction.set(childRef, childData)
+                transaction.set(childRiwayatRef, mapOf(
+                    "tipe" to "status_update",
+                    "status_dari" to "JAHIT_IN_PROGRESS",
+                    "status_ke" to "JAHIT_DONE",
+                    "updated_by_uid" to uid,
+                    "updated_by_nama" to nama,
+                    "pcs_berhasil" to totalBerhasil,
+                    "pcs_reject" to 0,
+                    "detail_ukuran" to childDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                    "catatan" to "Hasil setor parsial dari batch ${batch.nama_model}",
+                    "timestamp" to FieldValue.serverTimestamp()
+                ))
+                createdChildId = childRef.id
+            }
+        }.await()
+        createdChildId
+    }
+
+    /**
+     * Setor jahit FINAL: pindahkan batch utama ke JAHIT_DONE dengan pcs hasil aktual.
+     * Sisa = pcs_saat_ini dari batch. Reject dicatat di reject_items.
+     */
+    suspend fun submitJahitFinal(
+        batchId: String,
+        uid: String,
+        nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?
+    ): Result<Unit> = runCatching {
+        val ref = firestore.collection("batch_produksi").document(batchId)
+        firestore.runTransaction { transaction ->
+            val snap = transaction.get(ref)
+            val batch = snap.toObject(BatchProduksi::class.java)
+                ?: throw IllegalStateException("Batch tidak ditemukan")
+            if (batch.status != "JAHIT_IN_PROGRESS") {
+                throw IllegalStateException("Selesaikan Jahit hanya dari status Sedang Jahit")
+            }
+
+            val newDetail = detailBerhasil.filter { it.jumlah_pcs > 0 }
+            val totalBerhasil = newDetail.sumOf { it.jumlah_pcs }
+            val totalReject = detailReject.sumOf { it.jumlah_pcs }
+            if (totalBerhasil + totalReject <= 0) {
+                throw IllegalArgumentException("Isi minimal 1 pcs berhasil atau reject")
+            }
+
+            transaction.update(ref, mapOf(
+                "status" to "JAHIT_DONE",
+                "pcs_saat_ini" to totalBerhasil,
+                "detail_ukuran" to newDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+
+            val riwayatRef = ref.collection("riwayat_proses").document()
+            transaction.set(riwayatRef, mapOf(
+                "tipe" to "status_update",
+                "status_dari" to "JAHIT_IN_PROGRESS",
+                "status_ke" to "JAHIT_DONE",
+                "updated_by_uid" to uid,
+                "updated_by_nama" to nama,
+                "pcs_berhasil" to totalBerhasil,
+                "pcs_reject" to totalReject,
+                "detail_reject" to detailReject.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                "catatan" to catatan,
+                "timestamp" to FieldValue.serverTimestamp()
+            ))
+
+            if (totalReject > 0) {
+                createRejectItemsInTransaction(transaction, batch, "JAHIT_IN_PROGRESS", detailReject, uid, nama, catatan, null)
+            }
+        }.await()
+        Unit
+    }
+
+    /**
+     * Setor steam: pcs berhasil masuk STEAM_DONE, reject dicatat dengan attributsi ke jahit.
+     */
+    suspend fun submitSteam(
+        batchId: String,
+        uid: String,
+        nama: String,
+        pcsBerhasil: Int,
+        detailUkuran: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?
+    ): Result<Unit> = runCatching {
+        val ref = firestore.collection("batch_produksi").document(batchId)
+        firestore.runTransaction { transaction ->
+            val snap = transaction.get(ref)
+            val batch = snap.toObject(BatchProduksi::class.java)
+                ?: throw IllegalStateException("Batch tidak ditemukan")
+            if (batch.status != "STEAM_IN_PROGRESS" && batch.status != "STEAM_DONE") {
+                throw IllegalStateException("Selesaikan Steam hanya dari status Sedang Steam / Steam Selesai")
+            }
+
+            val totalReject = detailReject.sumOf { it.jumlah_pcs }
+            if (pcsBerhasil < 0) {
+                throw IllegalArgumentException("PCS berhasil tidak boleh negatif")
+            }
+            if (totalReject < 0) {
+                throw IllegalArgumentException("Reject tidak boleh negatif")
+            }
+            if (pcsBerhasil == 0 && totalReject == 0) {
+                throw IllegalArgumentException("Isi minimal 1 pcs berhasil atau reject")
+            }
+
+            val newDetail = detailUkuran.filter { it.jumlah_pcs > 0 }
+            val updateMap = mutableMapOf<String, Any>(
+                "status" to "STEAM_DONE",
+                "pcs_saat_ini" to pcsBerhasil,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (newDetail.isNotEmpty()) {
+                updateMap["detail_ukuran"] = newDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) }
+            }
+            transaction.update(ref, updateMap)
+
+            val attribusi = resolveRejectAttribusi(batch, "STEAM_IN_PROGRESS")
+
+            val riwayatRef = ref.collection("riwayat_proses").document()
+            val riwayatMap = mutableMapOf<String, Any?>(
+                "tipe" to "status_update",
+                "status_dari" to batch.status,
+                "status_ke" to "STEAM_DONE",
+                "updated_by_uid" to uid,
+                "updated_by_nama" to nama,
+                "pcs_berhasil" to pcsBerhasil,
+                "pcs_reject" to totalReject,
+                "detail_reject" to detailReject.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
+                "catatan" to catatan,
+                "timestamp" to FieldValue.serverTimestamp()
+            )
+            attribusi?.let { riwayatMap["reject_attribusi"] = mapOf("divisi" to it.divisi, "uid" to it.uid, "nama" to it.nama) }
+            transaction.set(riwayatRef, riwayatMap)
+
+            if (totalReject > 0) {
+                createRejectItemsInTransaction(transaction, batch, "STEAM_IN_PROGRESS", detailReject, uid, nama, catatan, attribusi)
+            }
+        }.await()
+        Unit
+    }
+
+    /**
+     * Selesaikan batch dari STEAM_DONE / STEAM_IN_PROGRESS ke COMPLETED,
+     * dan tambah stok_barang_jadi dengan sumber_produksi untuk FIFO nanti.
+     */
+    suspend fun completeSteamBatch(
+        batchId: String,
+        uid: String,
+        nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        catatan: String?
+    ): Result<Unit> = runCatching {
+        val ref = firestore.collection("batch_produksi").document(batchId)
+        val snap = ref.get().await()
+        val batch = snap.toObject(BatchProduksi::class.java)
+            ?: throw IllegalStateException("Batch tidak ditemukan")
+        if (batch.status != "STEAM_DONE" && batch.status != "STEAM_IN_PROGRESS") {
+            throw IllegalStateException("Batch hanya bisa diselesaikan dari status Steam")
+        }
+
+        val totalBerhasil = detailBerhasil.sumOf { it.jumlah_pcs }
+        if (totalBerhasil <= 0) {
+            throw IllegalArgumentException("PCS berhasil harus lebih dari 0 untuk menyelesaikan batch")
+        }
+
+        fun warnaKey(namaWarna: String): String =
+            namaWarna.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_')
+
+        fun barangJadiId(modelId: String, ukuran: String, namaWarna: String?): String {
+            if (namaWarna.isNullOrEmpty()) return "${modelId}__${ukuran}"
+            return "${modelId}__${ukuran}__${warnaKey(namaWarna)}"
+        }
+
+        val detailNonEmpty = detailBerhasil.filter { it.jumlah_pcs > 0 }
+
+        // Pre-resolve stok_barang_jadi refs di luar transaction (reads harus sebelum writes)
+        data class StokJadiRef(val ukuran: String, val ref: com.google.firebase.firestore.DocumentReference, val jumlah: Int)
+        val stokRefs = detailNonEmpty.map { item ->
+            val existing = firestore.collection("stok_barang_jadi")
+                .whereEqualTo("model_id", batch.model_id)
+                .whereEqualTo("ukuran", item.ukuran)
+                .let { q -> if (batch.nama_warna != null) q.whereEqualTo("nama_warna", batch.nama_warna) else q }
+                .get().await()
+            val refJadi = if (existing.isEmpty) {
+                firestore.collection("stok_barang_jadi").document(
+                    barangJadiId(batch.model_id, item.ukuran, batch.nama_warna)
+                )
+            } else existing.documents[0].reference
+            StokJadiRef(item.ukuran, refJadi, item.jumlah_pcs)
+        }
+
+        firestore.runTransaction { transaction ->
+            val latest = transaction.get(ref)
+            val current = latest.toObject(BatchProduksi::class.java)
+            if (current == null) {
+                throw IllegalStateException("Batch tidak ditemukan")
+            }
+            if (current.status == "COMPLETED") {
+                throw IllegalStateException("Batch sudah diselesaikan")
+            }
+
+            val lot = mutableMapOf<String, Any>(
+                "batch_id" to current.id,
+                "jumlah_pcs" to totalBerhasil
+            )
+            current.penugasan?.cutting?.let { c ->
+                lot["penugasan"] = mapOf(
+                    "cutting" to mapOf("uid" to c.uid, "nama" to c.nama)
+                )
+            }
+            val sumberLot = listOf<Map<String, Any>>(lot)
+            for (entry in stokRefs) {
+                val stokSnap = transaction.get(entry.ref)
+                val stokSebelum = if (stokSnap.exists()) (stokSnap.getLong("stok_tersedia") ?: 0L).toInt() else 0
+                val totalMasukLama = if (stokSnap.exists()) (stokSnap.getLong("total_masuk") ?: 0L).toInt() else 0
+                val stokSesudah = stokSebelum + entry.jumlah
+
+                if (!stokSnap.exists()) {
+                    val newData = mutableMapOf<String, Any>(
+                        "model_id" to current.model_id,
+                        "nama_model" to current.nama_model,
+                        "ukuran" to entry.ukuran,
+                        "stok_tersedia" to stokSesudah,
+                        "total_masuk" to entry.jumlah,
+                        "total_keluar" to 0,
+                        "sumber_produksi" to sumberLot,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    current.nama_warna?.let { newData["nama_warna"] = it }
+                    current.kode_hex_warna?.let { newData["kode_hex_warna"] = it }
+                    transaction.set(entry.ref, newData)
+                } else {
+                    val updateMap = mutableMapOf<String, Any>(
+                        "stok_tersedia" to stokSesudah,
+                        "total_masuk" to totalMasukLama + entry.jumlah,
+                        "sumber_produksi" to (
+                            @Suppress("UNCHECKED_CAST")
+                            (stokSnap.get("sumber_produksi") as? List<Map<String, Any>>) ?: emptyList()
+                        ) + sumberLot,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    transaction.update(entry.ref, updateMap)
+                }
+
+                // Riwayat barang jadi
+                val riRef = firestore.collection("riwayat_barang_jadi").document()
+                val riData = mutableMapOf<String, Any?>(
+                    "model_id" to current.model_id,
+                    "nama_model" to current.nama_model,
+                    "ukuran" to entry.ukuran,
+                    "tipe" to "masuk_produksi",
+                    "jumlah" to entry.jumlah,
+                    "stok_sebelum" to stokSebelum,
+                    "stok_sesudah" to stokSesudah,
+                    "batch_id" to current.id,
+                    "dicatat_oleh_uid" to uid,
+                    "dicatat_oleh_nama" to nama,
+                    "timestamp" to FieldValue.serverTimestamp()
+                )
+                catatan?.let { riData["catatan"] = it }
+                transaction.set(riRef, riData)
+            }
+
+            transaction.update(ref, mapOf(
+                "status" to "COMPLETED",
+                "pcs_saat_ini" to totalBerhasil,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ))
+
+            val riwayatRef = ref.collection("riwayat_proses").document()
+            transaction.set(riwayatRef, mapOf(
+                "tipe" to "status_update",
+                "status_dari" to current.status,
+                "status_ke" to "COMPLETED",
+                "updated_by_uid" to uid,
+                "updated_by_nama" to nama,
+                "pcs_berhasil" to totalBerhasil,
+                "pcs_reject" to 0,
+                "catatan" to catatan,
+                "timestamp" to FieldValue.serverTimestamp()
+            ))
+        }.await()
+        Unit
     }
 }

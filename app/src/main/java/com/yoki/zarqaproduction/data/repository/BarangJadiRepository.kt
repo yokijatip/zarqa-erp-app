@@ -58,6 +58,8 @@ class BarangJadiRepository {
             firestore.collection("barang_keluar").add(mapOf(
                 "model_id"       to barangKeluar.model_id,
                 "nama_model"     to barangKeluar.nama_model,
+                "nama_warna"     to barangKeluar.nama_warna,
+                "kode_hex_warna" to barangKeluar.kode_hex_warna,
                 "detail_keluar"  to barangKeluar.detail_keluar.map {
                     mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs)
                 },

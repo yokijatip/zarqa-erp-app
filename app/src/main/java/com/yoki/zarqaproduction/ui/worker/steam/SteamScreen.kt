@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -49,6 +50,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -82,6 +84,7 @@ fun SteamScreen(
     var batchToStart by remember { mutableStateOf<BatchProduksi?>(null) }
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var batchToFinish by remember { mutableStateOf<BatchProduksi?>(null) }
+    val berhasilPerUkuran = remember { mutableStateMapOf<String, String>() }
     val rejectPerUkuran = remember { mutableStateMapOf<String, String>() }
     var catatan by rememberSaveable { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -91,8 +94,10 @@ fun SteamScreen(
     }
 
     LaunchedEffect(batchToFinish) {
+        berhasilPerUkuran.clear()
         rejectPerUkuran.clear()
         batchToFinish?.detail_ukuran?.forEach { detail ->
+            berhasilPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
             rejectPerUkuran[detail.ukuran] = "0"
         }
     }
@@ -171,9 +176,14 @@ fun SteamScreen(
                 } else {
                     items(batches, key = { it.id }) { batch ->
                         val isAntri = batch.status == "JAHIT_DONE"
+                        val isDone = batch.status == "STEAM_DONE"
                         BatchCard(
                             batch = batch,
-                            primaryLabel = if (isAntri) "Mulai Steam" else "Selesai & Input",
+                            primaryLabel = when {
+                                isAntri -> "Mulai Steam"
+                                isDone -> "Selesaikan Batch"
+                                else -> "Input Setoran"
+                            },
                             onPrimaryAction = {
                                 if (isAntri) {
                                     batchToStart = batch
@@ -214,18 +224,33 @@ fun SteamScreen(
     }
 
     if (batchToFinish != null) {
+        val batch = batchToFinish!!
+        val pcsBatas = batch.pcs_saat_ini ?: batch.total_pcs
+        val needsSync = batch.pcs_saat_ini == null
+        val isSteamDone = batch.status == "STEAM_DONE"
+
+        val totalBerhasil = batch.detail_ukuran.sumOf {
+            berhasilPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs
+        }
+        val totalReject = batch.detail_ukuran.sumOf {
+            rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0
+        }
+        val totalSetor = totalBerhasil + totalReject
+        val totalSisaBatch = batch.detail_ukuran.sumOf { it.jumlah_pcs }
+        val isOverflow = totalSetor > totalSisaBatch
+
         ModalBottomSheet(
             onDismissRequest = { batchToFinish = null },
             sheetState = bottomSheetState,
             modifier = Modifier.imePadding()
         ) {
-            val batch = batchToFinish!!
-            val pcsBatas = batch.pcs_saat_ini ?: batch.total_pcs
-            val needsSync = batch.pcs_saat_ini == null
             Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
-                Text("Laporan Hasil Steam", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${batch.nama_model} · $pcsBatas pcs",
+                    text = if (isSteamDone) "Selesaikan Batch" else "Laporan Hasil Steam",
+                    style = MaterialTheme.typography.titleMedium
+                )
+                Text(
+                    "${batch.nama_model} · Sisa $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -237,45 +262,74 @@ fun SteamScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
+
                 if (batch.detail_ukuran.isNotEmpty()) {
                     Text(
-                        text = "Reject per Ukuran:",
+                        text = if (isSteamDone) "Konfirmasi hasil per Ukuran (berhasil):"
+                               else "Hasil per Ukuran (berhasil · reject):",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    batch.detail_ukuran.chunked(2).forEach { pair ->
+                    batch.detail_ukuran.forEach { detail ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            pair.forEach { detail ->
+                            Text(
+                                text = detail.ukuran,
+                                modifier = Modifier.width(40.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            OutlinedTextField(
+                                value = berhasilPerUkuran[detail.ukuran] ?: detail.jumlah_pcs.toString(),
+                                onValueChange = { berhasilPerUkuran[detail.ukuran] = it },
+                                label = { Text("Berhasil") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!isSteamDone) {
                                 OutlinedTextField(
                                     value = rejectPerUkuran[detail.ukuran] ?: "0",
                                     onValueChange = { rejectPerUkuran[detail.ukuran] = it },
-                                    label = { Text("Reject ${detail.ukuran}") },
+                                    label = { Text("Reject") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
-                val totalReject = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                val pcsBerhasil = pcsBatas
+
                 Text(
-                    text = "PCS Berhasil: $pcsBerhasil  ·  Reject: $totalReject  ·  Total: $pcsBatas pcs",
+                    text = "Berhasil: $totalBerhasil  ·  Reject: $totalReject  ·  Total: $totalSetor dari $totalSisaBatch",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (totalReject > pcsBatas) MaterialTheme.colorScheme.error
+                    color = if (isOverflow) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+
+                if (isSteamDone) {
+                    Text(
+                        text = "Batch akan diselesaikan & masuk ke stok barang jadi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (inputError != null) {
-                    Text(inputError!!, color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        inputError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
@@ -283,43 +337,79 @@ fun SteamScreen(
                     label = { Text("Catatan (opsional)") }, maxLines = 3, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(20.dp))
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { scope.launch { bottomSheetState.hide() }; batchToFinish = null }) { Text("Batal") }
+                    TextButton(onClick = {
+                        scope.launch { bottomSheetState.hide() }; batchToFinish = null
+                    }) { Text("Batal") }
                     Spacer(modifier = Modifier.width(8.dp))
-                    androidx.compose.material3.Button(
-                        enabled = !needsSync,
-                        onClick = {
-                        val totalRej = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                        val pcs = pcsBatas
-                        val detailReject = batch.detail_ukuran.mapNotNull { d ->
-                            val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
-                            if (qty > 0) DetailUkuran(d.ukuran, qty) else null
-                        }
-                        when {
-                            totalRej > pcsBatas ->
-                                inputError = "Reject ($totalRej) melebihi jumlah batch"
-                            else -> {
+
+                    if (isSteamDone) {
+                        // Selesaikan batch → COMPLETED + tambah stok_barang_jadi
+                        androidx.compose.material3.Button(
+                            enabled = !needsSync && totalBerhasil > 0,
+                            onClick = {
+                                val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
+                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                                }
                                 val batchId = batch.id
                                 scope.launch { bottomSheetState.hide() }
                                 batchToFinish = null
-                                viewModel.finishSteam(
-                                    batchId            = batchId,
-                                    uid                = userProfile.uid,
-                                    nama               = userProfile.name,
-                                    pcsBerhasil        = pcs,
-                                    pcsReject          = totalRej,
-                                    detailRejectUkuran = detailReject,
-                                    catatan            = catatan.ifBlank { null }
+                                viewModel.completeSteam(
+                                    batchId        = batchId,
+                                    uid            = userProfile.uid,
+                                    nama           = userProfile.name,
+                                    detailBerhasil = detailBerhasil,
+                                    catatan        = catatan.ifBlank { null }
                                 ) { success ->
-                                    scope.launch { snackbarHostState.showSnackbar(if (success) "Steam selesai!" else "Gagal menyimpan. Coba lagi.") }
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (success) "Batch selesai & masuk ke barang jadi!"
+                                            else "Gagal menyelesaikan. Coba lagi."
+                                        )
+                                    }
                                 }
                             }
-                        }
-                    }) { Text("Simpan & Selesai") }
+                        ) { Text("Selesaikan & Kirim") }
+                    } else {
+                        // Setor steam → STEAM_DONE
+                        androidx.compose.material3.Button(
+                            enabled = !needsSync && !isOverflow && totalSetor > 0,
+                            onClick = {
+                                val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
+                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                                }
+                                val detailReject = batch.detail_ukuran.mapNotNull { d ->
+                                    val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                                }
+                                val batchId = batch.id
+                                scope.launch { bottomSheetState.hide() }
+                                batchToFinish = null
+                                viewModel.submitSteam(
+                                    batchId        = batchId,
+                                    uid            = userProfile.uid,
+                                    nama           = userProfile.name,
+                                    pcsBerhasil    = totalBerhasil,
+                                    detailUkuran   = detailBerhasil,
+                                    detailReject   = detailReject,
+                                    catatan        = catatan.ifBlank { null }
+                                ) { success ->
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (success) "Steam selesai! Lanjut Selesaikan Batch untuk masuk ke barang jadi."
+                                            else "Gagal menyimpan. Coba lagi."
+                                        )
+                                    }
+                                }
+                            }
+                        ) { Text("Selesaikan Steam") }
+                    }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 }
-

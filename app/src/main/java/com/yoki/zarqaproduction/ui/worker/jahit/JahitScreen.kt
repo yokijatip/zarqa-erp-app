@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -82,6 +83,7 @@ fun JahitScreen(
     var batchToStart by remember { mutableStateOf<BatchProduksi?>(null) }
     val bottomSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var batchToFinish by remember { mutableStateOf<BatchProduksi?>(null) }
+    val berhasilPerUkuran = remember { mutableStateMapOf<String, String>() }
     val rejectPerUkuran = remember { mutableStateMapOf<String, String>() }
     var catatan by rememberSaveable { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
@@ -91,8 +93,10 @@ fun JahitScreen(
     }
 
     LaunchedEffect(batchToFinish) {
+        berhasilPerUkuran.clear()
         rejectPerUkuran.clear()
         batchToFinish?.detail_ukuran?.forEach { detail ->
+            berhasilPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
             rejectPerUkuran[detail.ukuran] = "0"
         }
     }
@@ -222,10 +226,23 @@ fun JahitScreen(
             val batch = batchToFinish!!
             val pcsBatas = batch.pcs_saat_ini ?: batch.total_pcs
             val needsSync = batch.pcs_saat_ini == null
+
+            val totalBerhasil = batch.detail_ukuran.sumOf {
+                berhasilPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs
+            }
+            val totalReject = batch.detail_ukuran.sumOf {
+                rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0
+            }
+            val totalSetor = totalBerhasil + totalReject
+            val totalSisaBatch = batch.detail_ukuran.sumOf { it.jumlah_pcs }
+            val isPartial = totalSetor in 1 until totalSisaBatch
+            val isFinal = totalSetor == totalSisaBatch
+            val isOverflow = totalSetor > totalSisaBatch
+
             Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("Laporan Hasil Jahit", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${batch.nama_model} · $pcsBatas pcs",
+                    "${batch.nama_model} · Sisa $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -237,45 +254,71 @@ fun JahitScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(16.dp))
+
                 if (batch.detail_ukuran.isNotEmpty()) {
                     Text(
-                        text = "Reject per Ukuran:",
+                        text = "Hasil per Ukuran (berhasil · reject):",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    batch.detail_ukuran.chunked(2).forEach { pair ->
+                    batch.detail_ukuran.forEach { detail ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            pair.forEach { detail ->
-                                OutlinedTextField(
-                                    value = rejectPerUkuran[detail.ukuran] ?: "0",
-                                    onValueChange = { rejectPerUkuran[detail.ukuran] = it },
-                                    label = { Text("Reject ${detail.ukuran}") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            Text(
+                                text = detail.ukuran,
+                                modifier = Modifier.width(40.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                            )
+                            OutlinedTextField(
+                                value = berhasilPerUkuran[detail.ukuran] ?: detail.jumlah_pcs.toString(),
+                                onValueChange = { berhasilPerUkuran[detail.ukuran] = it },
+                                label = { Text("Berhasil") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = rejectPerUkuran[detail.ukuran] ?: "0",
+                                onValueChange = { rejectPerUkuran[detail.ukuran] = it },
+                                label = { Text("Reject") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
-                val totalReject = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                val pcsBerhasil = pcsBatas
+
                 Text(
-                    text = "PCS Berhasil: $pcsBerhasil  ·  Reject: $totalReject  ·  Total: $pcsBatas pcs",
+                    text = "Berhasil: $totalBerhasil  ·  Reject: $totalReject  ·  Total: $totalSetor dari $totalSisaBatch",
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (totalReject > pcsBatas) MaterialTheme.colorScheme.error
+                    color = if (isOverflow) MaterialTheme.colorScheme.error
                             else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
                 )
+
+                if (isPartial) {
+                    Text(
+                        text = "Setoran parsial: sisa pekerjaan tetap di batch utama untuk dilanjutkan nanti.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+                }
+
                 if (inputError != null) {
-                    Text(inputError!!, color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+                    Text(
+                        inputError!!,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
@@ -283,43 +326,91 @@ fun JahitScreen(
                     label = { Text("Catatan (opsional)") }, maxLines = 3, modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(20.dp))
+
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { scope.launch { bottomSheetState.hide() }; batchToFinish = null }) { Text("Batal") }
+                    TextButton(onClick = {
+                        scope.launch { bottomSheetState.hide() }; batchToFinish = null
+                    }) { Text("Batal") }
                     Spacer(modifier = Modifier.width(8.dp))
-                    androidx.compose.material3.Button(
-                        enabled = !needsSync,
-                        onClick = {
-                        val totalRej = batch.detail_ukuran.sumOf { rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0 }
-                        val pcs = pcsBatas
-                        val detailReject = batch.detail_ukuran.mapNotNull { d ->
-                            val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
-                            if (qty > 0) DetailUkuran(d.ukuran, qty) else null
-                        }
-                        when {
-                            totalRej > pcsBatas ->
-                                inputError = "Reject ($totalRej) melebihi jumlah batch"
-                            else -> {
+
+                    if (isPartial) {
+                        OutlinedButton(
+                            enabled = !needsSync,
+                            onClick = {
+                                if (isOverflow) {
+                                    inputError = "Total setoran melebihi sisa batch"
+                                    return@OutlinedButton
+                                }
+                                val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
+                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                                }
+                                val detailReject = batch.detail_ukuran.mapNotNull { d ->
+                                    val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                                }
                                 val batchId = batch.id
                                 scope.launch { bottomSheetState.hide() }
                                 batchToFinish = null
-                                viewModel.finishJahit(
-                                    batchId            = batchId,
-                                    uid                = userProfile.uid,
-                                    nama               = userProfile.name,
-                                    pcsBerhasil        = pcs,
-                                    pcsReject          = totalRej,
-                                    detailRejectUkuran = detailReject,
-                                    catatan            = catatan.ifBlank { null }
+                                viewModel.submitJahitPartial(
+                                    batchId        = batchId,
+                                    uid            = userProfile.uid,
+                                    nama           = userProfile.name,
+                                    detailBerhasil = detailBerhasil,
+                                    detailReject   = detailReject,
+                                    catatan        = catatan.ifBlank { null }
                                 ) { success ->
-                                    scope.launch { snackbarHostState.showSnackbar(if (success) "Jahit selesai!" else "Gagal menyimpan. Coba lagi.") }
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (success) "Setor parsial tersimpan!" else "Gagal menyimpan. Coba lagi."
+                                        )
+                                    }
+                                }
+                            }
+                        ) { Text("Setor Parsial") }
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+
+                    androidx.compose.material3.Button(
+                        enabled = !needsSync && (isFinal || totalSetor == 0),
+                        onClick = {
+                            val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
+                                val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                            }
+                            val detailReject = batch.detail_ukuran.mapNotNull { d ->
+                                val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                if (qty > 0) DetailUkuran(d.ukuran, qty) else null
+                            }
+                            when {
+                                isOverflow -> inputError = "Total setoran melebihi sisa batch"
+                                totalSetor == 0 -> inputError = "Isi minimal 1 pcs berhasil atau reject"
+                                !isFinal -> inputError = "Gunakan Setor Parsial untuk setoran sebagian"
+                                else -> {
+                                    val batchId = batch.id
+                                    scope.launch { bottomSheetState.hide() }
+                                    batchToFinish = null
+                                    viewModel.submitJahitFinal(
+                                        batchId        = batchId,
+                                        uid            = userProfile.uid,
+                                        nama           = userProfile.name,
+                                        detailBerhasil = detailBerhasil,
+                                        detailReject   = detailReject,
+                                        catatan        = catatan.ifBlank { null }
+                                    ) { success ->
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                if (success) "Jahit selesai!" else "Gagal menyimpan. Coba lagi."
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }) { Text("Simpan & Selesai") }
+                    ) { Text("Selesaikan Jahit") }
                 }
                 Spacer(modifier = Modifier.height(16.dp))
             }
         }
     }
 }
-

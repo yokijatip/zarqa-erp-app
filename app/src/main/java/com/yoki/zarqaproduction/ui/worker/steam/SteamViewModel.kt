@@ -85,6 +85,41 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Setor steam — pcs berhasil ke STEAM_DONE, reject dicatat dengan attribusi ke jahit.
+     */
+    fun submitSteam(
+        batchId: String, uid: String, nama: String,
+        pcsBerhasil: Int,
+        detailUkuran: List<DetailUkuran>,
+        detailReject: List<DetailUkuran>,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.submitSteam(batchId, uid, nama, pcsBerhasil, detailUkuran, detailReject, catatan)
+                .onSuccess { onResult(true) }
+                .onFailure { Timber.e(it, "Gagal submit steam"); onResult(false) }
+        }
+    }
+
+    /**
+     * Selesaikan batch (STEAM_DONE → COMPLETED) + tambah stok_barang_jadi.
+     */
+    fun completeSteam(
+        batchId: String, uid: String, nama: String,
+        detailBerhasil: List<DetailUkuran>,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            repository.completeSteamBatch(batchId, uid, nama, detailBerhasil, catatan)
+                .onSuccess { onResult(true) }
+                .onFailure { Timber.e(it, "Gagal selesaikan steam"); onResult(false) }
+        }
+    }
+
+    @Deprecated("Gunakan submitSteam / completeSteam.")
     fun finishSteam(
         batchId: String, uid: String, nama: String,
         pcsBerhasil: Int, pcsReject: Int,

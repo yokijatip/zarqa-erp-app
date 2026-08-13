@@ -14,12 +14,24 @@ data class BatchProduksi(
     val pcs_saat_ini: Int? = null,
     val kain_digunakan: List<KainDigunakan> = emptyList(),
     val dari_potongan: Boolean = false,
+    val stok_potongan_synced: Boolean = false,
+    val sumber_cutting: List<SumberCutting> = emptyList(),
+    val sumber_batch_id: String? = null,
     val status: String = "",
     val dibuat_oleh: String = "",
     val catatan_admin: String? = null,
     val penugasan: Penugasan? = null,
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
+)
+
+data class SumberCutting(
+    val batch_id: String = "",
+    val nama_model: String = "",
+    val nama_warna: String? = null,
+    val ukuran: String? = null,
+    val jumlah_pcs: Int? = null,
+    val penugasan: Penugasan? = null
 )
 
 data class DetailUkuran(
@@ -48,6 +60,42 @@ data class PenugasanWorker(
 data class StokKain(
     val id: String = "",
     val nama_kain: String = "",
+    val nama_warna: String? = null,
+    val kode_hex_warna: String? = null,
     val satuan: String = "",
     val stok_tersedia: Double = 0.0
+)
+
+/**
+ * Reject yang ditemukan saat proses — dibuat satu dokumen per (batch, ukuran, event setoran).
+ * Statusnya independen dari status batch — reject bisa "menggantung" (pending) walau
+ * batch induknya sudah COMPLETED, sampai admin memutuskan nasibnya (diperbaiki / dibuang).
+ */
+data class RejectItem(
+    val id: String = "",
+    val batch_id: String = "",
+    val model_id: String = "",
+    val nama_model: String = "",
+    val nama_warna: String? = null,
+    val kode_hex_warna: String? = null,
+    val ukuran: String = "",
+    val jumlah: Int = 0,
+    val jumlah_diperbaiki: Int = 0,
+    val jumlah_gagal: Int = 0,
+    val status: String = "pending", // pending | selesai
+    val asal_proses: String = "",
+    val attribusi_penyebab: RejectAttribusi? = null,
+    val dicatat_oleh_uid: String = "",
+    val dicatat_oleh_nama: String = "",
+    val catatan: String? = null
+)
+
+/**
+ * Penanda bahwa reject sebenarnya adalah tanggung jawab tahap sebelumnya.
+ * Misal reject saat Steam sebenarnya cacat jahit, jadi attribusinya ke penjahit.
+ */
+data class RejectAttribusi(
+    val divisi: String = "",
+    val uid: String = "",
+    val nama: String = ""
 )

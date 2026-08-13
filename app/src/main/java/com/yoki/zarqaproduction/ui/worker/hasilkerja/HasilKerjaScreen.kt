@@ -276,6 +276,15 @@ private fun HasilKerjaEntryCard(entry: HasilKerjaEntry) {
                     modifier = Modifier.padding(top = 2.dp)
                 )
             }
+            if (entry.rejectAttribusi != null && entry.pcsReject > 0 && entry.pcsBerhasil == 0) {
+                Text(
+                    "Cacat ${entry.rejectAttribusi.divisi} (Temuan Steam)",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
 
