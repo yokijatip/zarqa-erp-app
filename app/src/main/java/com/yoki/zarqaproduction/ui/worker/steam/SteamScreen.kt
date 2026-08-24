@@ -61,6 +61,7 @@ import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.ui.common.BatchCard
+import com.yoki.zarqaproduction.ui.common.WorkerQueueSummary
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
 import kotlinx.coroutines.launch
 
@@ -174,6 +175,13 @@ fun SteamScreen(
                         }
                     }
                 } else {
+                    item {
+                        WorkerQueueSummary(
+                            title = "Ringkasan Steam",
+                            batches = batches,
+                            activeStatuses = setOf("STEAM_IN_PROGRESS", "STEAM_DONE")
+                        )
+                    }
                     items(batches, key = { it.id }) { batch ->
                         val isAntri = batch.status == "JAHIT_DONE"
                         val isDone = batch.status == "STEAM_DONE"
@@ -183,6 +191,16 @@ fun SteamScreen(
                                 isAntri -> "Mulai Steam"
                                 isDone -> "Selesaikan Batch"
                                 else -> "Input Setoran"
+                            },
+                            focusLabel = when {
+                                isAntri -> "Siap disteam"
+                                isDone -> "Siap masuk barang jadi"
+                                else -> "Sedang disteam"
+                            },
+                            helperText = when {
+                                isAntri -> "Periksa ukuran sebelum mulai steam."
+                                isDone -> "Konfirmasi hasil agar masuk ke stok barang jadi."
+                                else -> "Input hasil steam dan reject jika ada."
                             },
                             onPrimaryAction = {
                                 if (isAntri) {
@@ -350,7 +368,7 @@ fun SteamScreen(
                             enabled = !needsSync && totalBerhasil > 0,
                             onClick = {
                                 val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
-                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
                                     if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                                 }
                                 val batchId = batch.id
@@ -378,7 +396,7 @@ fun SteamScreen(
                             enabled = !needsSync && !isOverflow && totalSetor > 0,
                             onClick = {
                                 val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
-                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
+                                    val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
                                     if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                                 }
                                 val detailReject = batch.detail_ukuran.mapNotNull { d ->

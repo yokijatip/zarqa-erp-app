@@ -6,9 +6,12 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.yoki.zarqaproduction.data.model.BarangKeluar
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
+import com.yoki.zarqaproduction.data.model.KainDigunakan
 import com.yoki.zarqaproduction.data.model.ModelBaju
 import com.yoki.zarqaproduction.data.model.PenugasanWorker
+import com.yoki.zarqaproduction.data.model.RiwayatStokKain
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
+import com.yoki.zarqaproduction.data.model.StokKain
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.data.model.Warna
 import com.yoki.zarqaproduction.data.repository.BarangJadiRepository
@@ -46,12 +49,24 @@ class AdminViewModel : ViewModel() {
     private val _karyawanCutting = MutableStateFlow<List<UserProfile>>(emptyList())
     val karyawanCutting: StateFlow<List<UserProfile>> = _karyawanCutting
 
+    private val _karyawanJahit = MutableStateFlow<List<UserProfile>>(emptyList())
+    val karyawanJahit: StateFlow<List<UserProfile>> = _karyawanJahit
+
+    private val _stokKainList = MutableStateFlow<List<StokKain>>(emptyList())
+    val stokKainList: StateFlow<List<StokKain>> = _stokKainList
+
+    private val _riwayatStokKain = MutableStateFlow<List<RiwayatStokKain>>(emptyList())
+    val riwayatStokKain: StateFlow<List<RiwayatStokKain>> = _riwayatStokKain
+
     // ── Loading flags ──────────────────────────────────────────────────
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting
+
+    private val _isBatchLoading = MutableStateFlow(false)
+    val isBatchLoading: StateFlow<Boolean> = _isBatchLoading
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
@@ -63,10 +78,20 @@ class AdminViewModel : ViewModel() {
 
     fun loadStok() = startListening()
 
+    fun loadStokKain() {
+        viewModelScope.launch {
+            batchRepo.listStokKain()
+                .onSuccess { _stokKainList.value = it }
+                .onFailure { Timber.e(it, "Gagal load stok kain") }
+        }
+    }
+
     fun loadBatchSelesai() {
+        _isBatchLoading.value = true
         batchSelesaiListener?.remove()
         batchSelesaiListener = batchRepo.listenToBatchSelesai { list ->
-            _batchSelesai.value = list
+            _batchSelesai.value = list.distinctBy { it.id }
+            _isBatchLoading.value = false
         }
     }
 
@@ -81,6 +106,12 @@ class AdminViewModel : ViewModel() {
             masterRepo.listKaryawanByRole("kepala_cutting")
                 .onSuccess { _karyawanCutting.value = it }
                 .onFailure { Timber.e(it, "Gagal load karyawan cutting") }
+            masterRepo.listKaryawanByRole("kepala_jahit")
+                .onSuccess { _karyawanJahit.value = it }
+                .onFailure { Timber.e(it, "Gagal load karyawan jahit") }
+            batchRepo.listStokKain()
+                .onSuccess { _stokKainList.value = it }
+                .onFailure { Timber.e(it, "Gagal load stok kain") }
         }
     }
 
@@ -114,6 +145,7 @@ class AdminViewModel : ViewModel() {
         warnaNama: String?,
         warnaHex: String?,
         detailUkuran: List<DetailUkuran>,
+        kainDigunakan: List<KainDigunakan>,
         penugasanCutting: PenugasanWorker?,
         catatan: String?,
         dibuatOlehUid: String,
@@ -127,6 +159,7 @@ class AdminViewModel : ViewModel() {
                 warnaNama = warnaNama,
                 warnaHex = warnaHex,
                 detailUkuran = detailUkuran,
+                kainDigunakan = kainDigunakan,
                 penugasanCutting = penugasanCutting,
                 catatanAdmin = catatan,
                 dibuatOlehUid = dibuatOlehUid
@@ -136,6 +169,113 @@ class AdminViewModel : ViewModel() {
                     Timber.e(e, "Gagal buat order cutting")
                     _error.value = e.message
                     onResult(false, null)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun tambahStokKain(
+        namaKain: String,
+        warna: Warna?,
+        satuan: String,
+        stokAwal: Double,
+        hargaPerUnit: Double?,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            batchRepo.tambahStokKain(namaKain, warna, satuan, stokAwal, hargaPerUnit, catatan)
+                .onSuccess {
+                    loadStokKain()
+                    onResult(true)
+                }
+                .onFailure {
+                    Timber.e(it, "Gagal tambah stok kain")
+                    _error.value = it.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun restockKain(
+        id: String,
+        jumlah: Double,
+        catatan: String?,
+        supplier: String?,
+        hargaPerUnit: Double?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            batchRepo.restockKain(id, jumlah, catatan, supplier, hargaPerUnit)
+                .onSuccess {
+                    loadStokKain()
+                    onResult(true)
+                }
+                .onFailure {
+                    Timber.e(it, "Gagal restock kain")
+                    _error.value = it.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun kurangiStokKain(
+        id: String,
+        jumlah: Double,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            batchRepo.kurangiStokKainManual(id, jumlah, catatan)
+                .onSuccess {
+                    loadStokKain()
+                    onResult(true)
+                }
+                .onFailure {
+                    Timber.e(it, "Gagal kurangi stok kain")
+                    _error.value = it.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun loadRiwayatStokKain(kainId: String) {
+        viewModelScope.launch {
+            batchRepo.listRiwayatStokKain(kainId)
+                .onSuccess { _riwayatStokKain.value = it }
+                .onFailure {
+                    Timber.e(it, "Gagal load riwayat stok kain")
+                    _riwayatStokKain.value = emptyList()
+                }
+        }
+    }
+
+    fun prosesKeJahit(
+        batchId: String,
+        pekerjaJahit: PenugasanWorker,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            batchRepo.startProcess(
+                batchId = batchId,
+                statusDari = "CUTTING_DONE",
+                statusBaru = "JAHIT_IN_PROGRESS",
+                penugasanKey = "jahit",
+                uid = pekerjaJahit.uid,
+                nama = pekerjaJahit.nama
+            )
+                .onSuccess { onResult(true) }
+                .onFailure { e ->
+                    Timber.e(e, "Gagal proses ke jahit")
+                    _error.value = e.message
+                    onResult(false)
                 }
             _isSubmitting.value = false
         }

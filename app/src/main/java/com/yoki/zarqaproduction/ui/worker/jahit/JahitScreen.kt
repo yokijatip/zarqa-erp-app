@@ -60,6 +60,7 @@ import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.ui.common.BatchCard
+import com.yoki.zarqaproduction.ui.common.WorkerQueueSummary
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
 import kotlinx.coroutines.launch
 
@@ -173,11 +174,24 @@ fun JahitScreen(
                         }
                     }
                 } else {
+                    item {
+                        WorkerQueueSummary(
+                            title = "Ringkasan Jahit",
+                            batches = batches,
+                            activeStatuses = setOf("JAHIT_IN_PROGRESS")
+                        )
+                    }
                     items(batches, key = { it.id }) { batch ->
                         val isAntri = batch.status == "CUTTING_DONE"
                         BatchCard(
                             batch = batch,
                             primaryLabel = if (isAntri) "Mulai Jahit" else "Selesai & Input",
+                            focusLabel = if (isAntri) "Siap dijahit" else "Sedang dijahit",
+                            helperText = if (isAntri) {
+                                "Periksa ukuran sebelum mulai jahit."
+                            } else {
+                                "Bisa setor sebagian atau selesaikan semua ukuran."
+                            },
                             onPrimaryAction = {
                                 if (isAntri) {
                                     batchToStart = batch

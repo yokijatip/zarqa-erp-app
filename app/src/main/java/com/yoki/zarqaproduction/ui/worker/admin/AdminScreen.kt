@@ -1,6 +1,8 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -11,20 +13,25 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -61,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -74,9 +83,12 @@ import com.yoki.zarqaproduction.data.model.BarangKeluar
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailKeluar
 import com.yoki.zarqaproduction.data.model.DetailUkuran
+import com.yoki.zarqaproduction.data.model.KainDigunakan
 import com.yoki.zarqaproduction.data.model.ModelBaju
 import com.yoki.zarqaproduction.data.model.PenugasanWorker
+import com.yoki.zarqaproduction.data.model.RiwayatStokKain
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
+import com.yoki.zarqaproduction.data.model.StokKain
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.data.model.Warna
 import com.yoki.zarqaproduction.ui.common.EmptyScreen
@@ -97,9 +109,13 @@ fun AdminScreen(
     val modelList by viewModel.modelList.collectAsStateWithLifecycle()
     val warnaList by viewModel.warnaList.collectAsStateWithLifecycle()
     val karyawanCutting by viewModel.karyawanCutting.collectAsStateWithLifecycle()
+    val karyawanJahit by viewModel.karyawanJahit.collectAsStateWithLifecycle()
+    val stokKainList by viewModel.stokKainList.collectAsStateWithLifecycle()
+    val riwayatStokKain by viewModel.riwayatStokKain.collectAsStateWithLifecycle()
     val batchSelesai by viewModel.batchSelesai.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
+    val isBatchLoading by viewModel.isBatchLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -175,7 +191,7 @@ fun AdminScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Catat Keluar") }
+                    text = { Text("Stok Kain") }
                 )
                 Tab(
                     selected = selectedTab == 2,
@@ -199,34 +215,58 @@ fun AdminScreen(
                         isLoading = isLoading,
                         onRefresh = viewModel::loadStok
                     )
-                    1 -> CatatKeluarTab(
-                        stokList = stokList,
+                    1 -> StokKainTab(
+                        stokKainList = stokKainList,
+                        warnaList = warnaList,
+                        riwayatList = riwayatStokKain,
                         isSubmitting = isSubmitting,
-                        currentUid = userProfile.uid,
-                        onSubmit = { barangKeluar, stokIdPerUkuran ->
-                            viewModel.catatKeluar(barangKeluar, stokIdPerUkuran) { success ->
+                        onRefresh = viewModel::loadStokKain,
+                        onTambah = { nama, warna, satuan, stokAwal, harga, catatan ->
+                            viewModel.tambahStokKain(nama, warna, satuan, stokAwal, harga, catatan) { success ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
-                                        if (success) "Barang keluar berhasil dicatat!"
-                                        else "Gagal menyimpan. Coba lagi."
+                                        if (success) "Kain berhasil ditambahkan."
+                                        else "Gagal tambah kain."
                                     )
                                 }
                             }
-                        }
+                        },
+                        onRestock = { kain, jumlah, catatan, supplier, harga ->
+                            viewModel.restockKain(kain.id, jumlah, catatan, supplier, harga) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Stok kain berhasil ditambah."
+                                        else "Gagal restock kain."
+                                    )
+                                }
+                            }
+                        },
+                        onKurangi = { kain, jumlah, catatan ->
+                            viewModel.kurangiStokKain(kain.id, jumlah, catatan) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Stok kain berhasil dikurangi."
+                                        else "Gagal mengurangi stok."
+                                    )
+                                }
+                            }
+                        },
+                        onLoadRiwayat = viewModel::loadRiwayatStokKain
                     )
                     2 -> OrderCuttingTab(
                         modelList = modelList,
                         warnaList = warnaList,
+                        stokKainList = stokKainList,
                         karyawanCutting = karyawanCutting,
                         isSubmitting = isSubmitting,
-                        currentUid = userProfile.uid,
-                        onSubmit = { model, warnaId, warnaNama, warnaHex, detailUkuran, penugasan, catatan ->
+                        onSubmit = { model, warnaId, warnaNama, warnaHex, detailUkuran, kainDigunakan, penugasan, catatan ->
                             viewModel.buatOrderCutting(
                                 model = model,
                                 warnaId = warnaId,
                                 warnaNama = warnaNama,
                                 warnaHex = warnaHex,
                                 detailUkuran = detailUkuran,
+                                kainDigunakan = kainDigunakan,
                                 penugasanCutting = penugasan,
                                 catatan = catatan,
                                 dibuatOlehUid = userProfile.uid
@@ -242,8 +282,23 @@ fun AdminScreen(
                     )
                     3 -> HasilCuttingTab(
                         batches = batchSelesai,
-                        isLoading = isLoading,
-                        onRefresh = viewModel::loadBatchSelesai
+                        karyawanJahit = karyawanJahit,
+                        isLoading = isBatchLoading,
+                        isSubmitting = isSubmitting,
+                        onRefresh = viewModel::loadBatchSelesai,
+                        onProsesKeJahit = { batch, pekerja ->
+                            viewModel.prosesKeJahit(
+                                batchId = batch.id,
+                                pekerjaJahit = pekerja
+                            ) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Batch diproses ke jahit."
+                                        else "Gagal proses ke jahit. Coba lagi."
+                                    )
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -260,26 +315,50 @@ private fun StokTab(
     isLoading: Boolean,
     onRefresh: () -> Unit
 ) {
-    // Group by model_id
-    val grouped = stokList.groupBy { it.model_id }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val expandedModels = remember { mutableStateMapOf<String, Boolean>() }
+    val filtered = remember(stokList, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) stokList
+        else stokList.filter {
+            it.nama_model.contains(query, ignoreCase = true) ||
+                (it.nama_warna?.contains(query, ignoreCase = true) == true)
+        }
+    }
+    val grouped = filtered.groupBy { it.model_id.ifBlank { it.nama_model } }
 
     PullToRefreshBox(
         isRefreshing = isLoading,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize()
     ) {
-        if (!isLoading && stokList.isEmpty()) {
-            EmptyScreen("Stok barang jadi kosong")
-        } else {
-            LazyColumn(
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                grouped.forEach { (_, items) ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Cari model atau warna") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (!isLoading && stokList.isEmpty()) {
+                item { EmptyScreen("Stok barang jadi kosong") }
+            } else if (!isLoading && filtered.isEmpty()) {
+                item { EmptyScreen("Model tidak ditemukan") }
+            } else {
+                grouped.forEach { (modelKey, items) ->
                     val first = items.first()
                     val totalTersedia = items.sumOf { it.stok_tersedia }
+                    val warnaGroups = items.groupBy { (it.nama_warna ?: "-") to (it.kode_hex_warna ?: "") }
+                    val isExpanded = expandedModels[modelKey] ?: false
 
-                    item(key = first.model_id) {
+                    item(key = modelKey) {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(12.dp),
@@ -292,59 +371,77 @@ private fun StokTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
+                                    IconButton(
+                                        onClick = {
+                                            expandedModels[modelKey] = !isExpanded
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = if (isExpanded) "Tutup" else "Buka"
+                                        )
+                                    }
                                     Text(
                                         text = first.nama_model,
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    WarnaChip(first.nama_warna, first.kode_hex_warna)
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(
-                                            text = "Total tersedia",
-                                            fontSize = 11.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                    Column(horizontalAlignment = Alignment.End) {
                                         Text(
                                             text = "$totalTersedia pcs",
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold
                                         )
+                                        Text(
+                                            text = "${warnaGroups.size} warna",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    Text(
-                                        text = "${items.size} ukuran",
-                                        fontSize = 12.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
                                 }
 
-                                Spacer(modifier = Modifier.height(8.dp))
-                                Text(
-                                    text = "Rincian ukuran",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items.sortedBy { it.ukuran }.forEach { stok ->
+                                if (isExpanded) {
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    warnaGroups.forEach { (warnaKey, warnaItems) ->
+                                        val warnaTotal = warnaItems.sumOf { it.stok_tersedia }
                                         Surface(
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(999.dp)
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 8.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
                                         ) {
-                                            Text(
-                                                text = "${stok.ukuran} ${stok.stok_tersedia} pcs",
-                                                fontSize = 11.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                            )
+                                            Column(modifier = Modifier.padding(12.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    WarnaChip(warnaKey.first, warnaKey.second.ifBlank { null })
+                                                    Text(
+                                                        "$warnaTotal pcs",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    warnaItems.sortedBy { it.ukuran }.forEach { stok ->
+                                                        Surface(
+                                                            color = MaterialTheme.colorScheme.surface,
+                                                            shape = RoundedCornerShape(999.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "${stok.ukuran} ${stok.stok_tersedia} pcs",
+                                                                fontSize = 11.sp,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -360,6 +457,354 @@ private fun StokTab(
 // ─── Tab 2: Catat Barang Keluar ─────────────────────────────────────────────
 
 // ─── Tab 2: Catat Barang Keluar ─────────────────────────────────────────────
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun StokKainTab(
+    stokKainList: List<StokKain>,
+    warnaList: List<Warna>,
+    riwayatList: List<RiwayatStokKain>,
+    isSubmitting: Boolean,
+    onRefresh: () -> Unit,
+    onTambah: (String, Warna?, String, Double, Double?, String?) -> Unit,
+    onRestock: (StokKain, Double, String?, String?, Double?) -> Unit,
+    onKurangi: (StokKain, Double, String?) -> Unit,
+    onLoadRiwayat: (String) -> Unit
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val expandedKinds = remember { mutableStateMapOf<String, Boolean>() }
+    var showTambah by remember { mutableStateOf(false) }
+    var restockKain by remember { mutableStateOf<StokKain?>(null) }
+    var kurangiKain by remember { mutableStateOf<StokKain?>(null) }
+    var riwayatKain by remember { mutableStateOf<StokKain?>(null) }
+
+    val filtered = remember(stokKainList, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) stokKainList
+        else stokKainList.filter {
+            it.nama_kain.contains(query, ignoreCase = true) ||
+                (it.nama_warna?.contains(query, ignoreCase = true) == true)
+        }
+    }
+    val grouped = filtered.groupBy { it.nama_kain.ifBlank { "Tanpa Nama" } }
+    val totalYard = stokKainList.filter { it.satuan.equals("yard", true) }.sumOf { it.stok_tersedia }
+    val totalKg = stokKainList.filter { it.satuan.equals("kg", true) || it.satuan.equals("kilogram", true) }.sumOf { it.stok_tersedia }
+    val kritis = stokKainList.count { it.stok_tersedia <= 10.0 }
+
+    PullToRefreshBox(
+        isRefreshing = false,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Stok Kain", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "${stokKainList.groupBy { it.nama_kain }.size} jenis kain terdaftar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(onClick = { showTambah = true }) { Text("+ Tambah") }
+                }
+            }
+
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StokKainSummary("Yard", formatDouble(totalYard), Modifier.weight(1f))
+                    StokKainSummary("Kg", formatDouble(totalKg), Modifier.weight(1f))
+                    StokKainSummary("Kritis", kritis.toString(), Modifier.weight(1f))
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Cari kain atau warna") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            if (filtered.isEmpty()) {
+                item { EmptyScreen(if (stokKainList.isEmpty()) "Stok kain kosong" else "Kain tidak ditemukan") }
+            } else {
+                grouped.forEach { (jenis, items) ->
+                    val isExpanded = expandedKinds[jenis] ?: false
+                    val total = items.sumOf { it.stok_tersedia }
+                    item(key = "kain-$jenis") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(1.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { expandedKinds[jenis] = !isExpanded }) {
+                                        Icon(
+                                            imageVector = if (isExpanded) Icons.Filled.ExpandMore else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                            contentDescription = if (isExpanded) "Tutup" else "Buka"
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(jenis, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                        Text("${items.size} warna", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text("${formatDouble(total)} ${items.firstOrNull()?.satuan ?: ""}", fontWeight = FontWeight.SemiBold)
+                                }
+                                if (isExpanded) {
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    items.sortedBy { it.nama_warna.orEmpty() }.forEach { kain ->
+                                        Surface(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 8.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                        ) {
+                                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    WarnaChip(kain.nama_warna ?: "-", kain.kode_hex_warna)
+                                                    Column(horizontalAlignment = Alignment.End) {
+                                                        Text("${formatDouble(kain.stok_tersedia)} ${kain.satuan}", fontWeight = FontWeight.SemiBold)
+                                                        kain.harga_per_unit?.takeIf { it > 0.0 }?.let {
+                                                            Text("Rp ${formatDouble(it)} / ${kain.satuan}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                }
+                                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    TextButton(onClick = { restockKain = kain }) { Text("Restock") }
+                                                    TextButton(onClick = { kurangiKain = kain }) { Text("Kurangi") }
+                                                    TextButton(onClick = {
+                                                        riwayatKain = kain
+                                                        onLoadRiwayat(kain.id)
+                                                    }) { Text("Riwayat") }
+                                                }
+                                                if (!kain.catatan.isNullOrBlank()) {
+                                                    Text(kain.catatan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTambah) {
+        TambahKainDialog(
+            warnaList = warnaList,
+            isSubmitting = isSubmitting,
+            onDismiss = { showTambah = false },
+            onSubmit = { nama, warna, satuan, stokAwal, harga, catatan ->
+                onTambah(nama, warna, satuan, stokAwal, harga, catatan)
+                showTambah = false
+            }
+        )
+    }
+    restockKain?.let { kain ->
+        MutasiKainDialog(
+            title = "Restock ${kain.nama_kain}",
+            kain = kain,
+            isSubmitting = isSubmitting,
+            showSupplier = true,
+            onDismiss = { restockKain = null },
+            onSubmit = { jumlah, catatan, supplier, harga ->
+                onRestock(kain, jumlah, catatan, supplier, harga)
+                restockKain = null
+            }
+        )
+    }
+    kurangiKain?.let { kain ->
+        MutasiKainDialog(
+            title = "Kurangi ${kain.nama_kain}",
+            kain = kain,
+            isSubmitting = isSubmitting,
+            showSupplier = false,
+            onDismiss = { kurangiKain = null },
+            onSubmit = { jumlah, catatan, _, _ ->
+                onKurangi(kain, jumlah, catatan)
+                kurangiKain = null
+            }
+        )
+    }
+    riwayatKain?.let { kain ->
+        AlertDialog(
+            onDismissRequest = { riwayatKain = null },
+            title = { Text("Riwayat ${kain.nama_kain}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (riwayatList.isEmpty()) {
+                        Text("Belum ada riwayat", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        riwayatList.take(12).forEach { item ->
+                            Text(
+                                "${item.tipe}: ${formatDouble(item.jumlah)} ${kain.satuan} (${formatDouble(item.stok_sebelum)} -> ${formatDouble(item.stok_sesudah)})",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (!item.catatan.isNullOrBlank()) {
+                                Text(item.catatan, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { riwayatKain = null }) { Text("Tutup") }
+            }
+        )
+    }
+}
+
+@Composable
+private fun StokKainSummary(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TambahKainDialog(
+    warnaList: List<Warna>,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (String, Warna?, String, Double, Double?, String?) -> Unit
+) {
+    var nama by rememberSaveable { mutableStateOf("") }
+    var satuan by rememberSaveable { mutableStateOf("yard") }
+    var stokAwal by rememberSaveable { mutableStateOf("") }
+    var harga by rememberSaveable { mutableStateOf("") }
+    var catatan by rememberSaveable { mutableStateOf("") }
+    var warnaId by rememberSaveable { mutableStateOf("") }
+    var warnaExpanded by remember { mutableStateOf(false) }
+    var satuanExpanded by remember { mutableStateOf(false) }
+    val selectedWarna = warnaList.find { it.id == warnaId }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Tambah Kain Baru") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = nama, onValueChange = { nama = it }, label = { Text("Nama kain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                ExposedDropdownMenuBox(expanded = warnaExpanded, onExpandedChange = { warnaExpanded = it }) {
+                    OutlinedTextField(
+                        value = selectedWarna?.nama_warna.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Warna") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(warnaExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = warnaExpanded, onDismissRequest = { warnaExpanded = false }) {
+                        DropdownMenuItem(text = { Text("Tanpa warna") }, onClick = { warnaId = ""; warnaExpanded = false })
+                        warnaList.forEach { warna ->
+                            DropdownMenuItem(text = { Text(warna.nama_warna) }, onClick = { warnaId = warna.id; warnaExpanded = false })
+                        }
+                    }
+                }
+                ExposedDropdownMenuBox(expanded = satuanExpanded, onExpandedChange = { satuanExpanded = it }) {
+                    OutlinedTextField(
+                        value = satuan,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Satuan") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(satuanExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = satuanExpanded, onDismissRequest = { satuanExpanded = false }) {
+                        listOf("yard", "kg").forEach { opt ->
+                            DropdownMenuItem(text = { Text(opt) }, onClick = { satuan = opt; satuanExpanded = false })
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = stokAwal, onValueChange = { stokAwal = it }, label = { Text("Stok awal") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = harga, onValueChange = { harga = it }, label = { Text("Harga/unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = catatan, onValueChange = { catatan = it }, label = { Text("Catatan") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSubmit(nama, selectedWarna, satuan, stokAwal.toDoubleOrNull() ?: 0.0, harga.toDoubleOrNull(), catatan.ifBlank { null })
+                },
+                enabled = !isSubmitting && nama.isNotBlank()
+            ) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
+
+@Composable
+private fun MutasiKainDialog(
+    title: String,
+    kain: StokKain,
+    isSubmitting: Boolean,
+    showSupplier: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: (Double, String?, String?, Double?) -> Unit
+) {
+    var jumlah by rememberSaveable { mutableStateOf("") }
+    var catatan by rememberSaveable { mutableStateOf("") }
+    var supplier by rememberSaveable { mutableStateOf("") }
+    var harga by rememberSaveable { mutableStateOf("") }
+    val jumlahDouble = jumlah.toDoubleOrNull() ?: 0.0
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Stok sekarang: ${formatDouble(kain.stok_tersedia)} ${kain.satuan}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(value = jumlah, onValueChange = { jumlah = it }, label = { Text("Jumlah (${kain.satuan})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (showSupplier) {
+                    OutlinedTextField(value = supplier, onValueChange = { supplier = it }, label = { Text("Supplier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = harga, onValueChange = { harga = it }, label = { Text("Harga/unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+                OutlinedTextField(value = catatan, onValueChange = { catatan = it }, label = { Text("Catatan") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(jumlahDouble, catatan.ifBlank { null }, supplier.ifBlank { null }, harga.toDoubleOrNull()) },
+                enabled = !isSubmitting && jumlahDouble > 0.0
+            ) { Text("Simpan") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+    )
+}
 
 private val TUJUAN_PENGIRIMAN_OPTIONS = listOf(
     "Gudang Central",
@@ -773,20 +1218,34 @@ private fun CatatKeluarTab(
 
 // ─── Tab 3: Buat Order Cutting ──────────────────────────────────────────────
 
+private data class AdminKainInput(
+    val kainId: String = "",
+    val jumlahStr: String = "",
+    val yardPerPcsStr: String = ""
+)
+
+private data class AdminKainEstimasi(
+    val nama: String,
+    val warna: String?,
+    val pcs: Int,
+    val sisa: Double
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OrderCuttingTab(
     modelList: List<ModelBaju>,
     warnaList: List<Warna>,
+    stokKainList: List<StokKain>,
     karyawanCutting: List<UserProfile>,
     isSubmitting: Boolean,
-    currentUid: String,
     onSubmit: (
         model: ModelBaju,
         warnaId: String?,
         warnaNama: String?,
         warnaHex: String?,
         detailUkuran: List<DetailUkuran>,
+        kainDigunakan: List<KainDigunakan>,
         penugasan: PenugasanWorker?,
         catatan: String?
     ) -> Unit
@@ -797,17 +1256,21 @@ private fun OrderCuttingTab(
     var selectedWarnaId by rememberSaveable { mutableStateOf("") }
     var dropdownWarnaExpanded by remember { mutableStateOf(false) }
 
+    var selectedUkuran by rememberSaveable { mutableStateOf("") }
+    var dropdownUkuranExpanded by remember { mutableStateOf(false) }
+
     var selectedKaryawanId by rememberSaveable { mutableStateOf("") }
     var dropdownKaryawanExpanded by remember { mutableStateOf(false) }
 
-    val jumlahPerUkuran = remember { mutableStateMapOf<String, String>() }
+    val kainInputs = remember { mutableStateMapOf<Int, AdminKainInput>() }
     var catatan by rememberSaveable { mutableStateOf("") }
     var formError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(selectedModel) {
         // Reset jumlah & pilihan warna saat model diganti
         selectedWarnaId = ""
-        jumlahPerUkuran.clear()
+        selectedUkuran = ""
+        kainInputs.clear()
     }
 
     val ukuranTersedia = selectedModel?.ukuran_tersedia.orEmpty()
@@ -822,7 +1285,23 @@ private fun OrderCuttingTab(
 
     val selectedKaryawan = karyawanCutting.find { it.uid == selectedKaryawanId }
 
-    val totalPcs = ukuranTersedia.sumOf { (jumlahPerUkuran[it] ?: "0").toIntOrNull() ?: 0 }
+    val orderedKainKeys = kainInputs.keys.sorted()
+    val estimasiPerKain = orderedKainKeys.mapNotNull { key ->
+        val input = kainInputs[key] ?: return@mapNotNull null
+        val kain = stokKainList.find { it.id == input.kainId } ?: return@mapNotNull null
+        val yard = input.jumlahStr.toDoubleOrNull() ?: 0.0
+        val yardPerPcs = input.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+        if (yard <= 0.0 || yardPerPcs <= 0.0) return@mapNotNull null
+        val pcs = kotlin.math.floor(yard / yardPerPcs).toInt()
+        AdminKainEstimasi(
+            nama = kain.nama_kain,
+            warna = kain.nama_warna,
+            pcs = pcs,
+            sisa = yard - pcs * yardPerPcs
+        )
+    }
+    val estimasiJadi = estimasiPerKain.minOfOrNull { it.pcs } ?: 0
+    val totalPcs = estimasiJadi
 
     Column(
         modifier = Modifier
@@ -953,7 +1432,7 @@ private fun OrderCuttingTab(
             }
         }
 
-        // Card: Jumlah per Ukuran
+        // Card: Ukuran Produksi
         if (selectedModel != null && ukuranTersedia.isNotEmpty()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -962,29 +1441,154 @@ private fun OrderCuttingTab(
                 elevation = CardDefaults.cardElevation(1.dp)
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Jumlah per Ukuran", style = MaterialTheme.typography.labelLarge)
+                    Text("Ukuran Produksi", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(8.dp))
-                    ukuranTersedia.chunked(2).forEach { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ExposedDropdownMenuBox(
+                        expanded = dropdownUkuranExpanded,
+                        onExpandedChange = { dropdownUkuranExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedUkuran,
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            label = { Text("Pilih ukuran") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(dropdownUkuranExpanded) },
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
+                            isError = formError != null && selectedUkuran.isBlank()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = dropdownUkuranExpanded,
+                            onDismissRequest = { dropdownUkuranExpanded = false }
                         ) {
-                            pair.forEach { ukuran ->
-                                OutlinedTextField(
-                                    value = jumlahPerUkuran[ukuran] ?: "",
-                                    onValueChange = { v ->
-                                        jumlahPerUkuran[ukuran] = v
+                            ukuranTersedia.forEach { ukuran ->
+                                DropdownMenuItem(
+                                    text = { Text(ukuran) },
+                                    onClick = {
+                                        selectedUkuran = ukuran
                                         formError = null
-                                    },
-                                    label = { Text(ukuran) },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true,
-                                    modifier = Modifier.weight(1f)
+                                        dropdownUkuranExpanded = false
+                                    }
                                 )
                             }
-                            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Jumlah pcs akan otomatis mengikuti estimasi kain.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+
+        if (selectedModel != null) {
+            val totalKain = orderedKainKeys.sumOf { key ->
+                kainInputs[key]?.jumlahStr?.toDoubleOrNull() ?: 0.0
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(1.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("Kain yang digunakan", style = MaterialTheme.typography.labelLarge)
+                            Text(
+                                text = if (orderedKainKeys.isEmpty()) "Pilih kain untuk order cutting ini" else "${orderedKainKeys.size} kain dipilih",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = {
+                                val nextKey = ((kainInputs.keys.maxOrNull() ?: -1) + 1)
+                                kainInputs[nextKey] = AdminKainInput()
+                                formError = null
+                            }
+                        ) {
+                            Text("+ Tambah")
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    if (orderedKainKeys.isEmpty()) {
+                        Text(
+                            text = "Belum ada kain dipilih.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        orderedKainKeys.forEachIndexed { index, key ->
+                            AdminKainInputRow(
+                                nomor = index + 1,
+                                entry = kainInputs[key] ?: AdminKainInput(),
+                                stokKainList = stokKainList,
+                                onPick = { kain ->
+                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(kainId = kain.id)
+                                    formError = null
+                                },
+                                onChangeJumlah = { jumlah ->
+                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(jumlahStr = jumlah)
+                                    formError = null
+                                },
+                                onChangeYardPerPcs = { yardPerPcs ->
+                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(yardPerPcsStr = yardPerPcs)
+                                    formError = null
+                                },
+                                onRemove = { kainInputs.remove(key) }
+                            )
+                            if (index < orderedKainKeys.lastIndex) Spacer(modifier = Modifier.height(10.dp))
+                        }
+                    }
+
+                    if (totalKain > 0) {
                         Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Total rencana kain: ${formatDouble(totalKain)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (estimasiPerKain.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "Estimasi jadi: $estimasiJadi pcs",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "Pembatas dihitung dari kain yang estimasinya paling kecil.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                estimasiPerKain.forEach { est ->
+                                    Text(
+                                        text = "${est.nama}${est.warna?.let { " - $it" } ?: ""}: ${est.pcs} pcs, sisa ${formatDouble(est.sisa)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1072,7 +1676,7 @@ private fun OrderCuttingTab(
         }
 
         Text(
-            "Total: $totalPcs pcs",
+            "Estimasi otomatis: $totalPcs pcs${if (selectedUkuran.isNotBlank()) " ukuran $selectedUkuran" else ""}",
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1082,12 +1686,45 @@ private fun OrderCuttingTab(
             onClick = {
                 val model = selectedModel
                 if (model == null) { formError = "Pilih model terlebih dahulu"; return@Button }
+                if (selectedUkuran.isBlank()) { formError = "Pilih ukuran produksi"; return@Button }
                 if (selectedKaryawanId.isEmpty()) { formError = "Pilih kepala cutting"; return@Button }
-                val detail = ukuranTersedia.mapNotNull { u ->
-                    val qty = (jumlahPerUkuran[u] ?: "0").toIntOrNull() ?: 0
-                    if (qty > 0) DetailUkuran(u, qty) else null
+                if (orderedKainKeys.isEmpty()) {
+                    formError = "Pilih minimal satu kain yang digunakan"
+                    return@Button
                 }
-                if (detail.isEmpty()) { formError = "Isi jumlah minimal satu ukuran"; return@Button }
+                if (estimasiJadi <= 0) {
+                    formError = "Isi jumlah kain dan yard per pcs sampai estimasi jadi muncul"
+                    return@Button
+                }
+                val detail = listOf(DetailUkuran(selectedUkuran, estimasiJadi))
+                val kainDigunakan = orderedKainKeys.map { key ->
+                    val input = kainInputs[key] ?: AdminKainInput()
+                    val kain = stokKainList.find { it.id == input.kainId }
+                    val jumlah = input.jumlahStr.toDoubleOrNull() ?: 0.0
+                    if (kain == null) {
+                        formError = "Pilih kain pada baris kain #${orderedKainKeys.indexOf(key) + 1}"
+                        return@Button
+                    }
+                    if (jumlah <= 0.0) {
+                        formError = "Isi jumlah kain pada ${kain.nama_kain}"
+                        return@Button
+                    }
+                    val yardPerPcs = input.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+                    if (yardPerPcs <= 0.0) {
+                        formError = "Isi kebutuhan yard per pcs pada ${kain.nama_kain}"
+                        return@Button
+                    }
+                    if (jumlah > kain.stok_tersedia) {
+                        formError = "Stok ${kain.nama_kain} ${kain.nama_warna.orEmpty()} tidak cukup"
+                        return@Button
+                    }
+                    KainDigunakan(
+                        kain_id = kain.id,
+                        nama_kain = kain.nama_kain,
+                        satuan = kain.satuan,
+                        jumlah_dipakai = jumlah
+                    )
+                }
                 val penugasan = selectedKaryawan?.let { PenugasanWorker(uid = it.uid, nama = it.name) }
                 onSubmit(
                     model,
@@ -1095,13 +1732,15 @@ private fun OrderCuttingTab(
                     selectedWarnaOption?.nama,
                     selectedWarnaOption?.hex,
                     detail,
+                    kainDigunakan,
                     penugasan,
                     catatan.ifBlank { null }
                 )
                 selectedModel = null
                 selectedWarnaId = ""
+                selectedUkuran = ""
                 selectedKaryawanId = ""
-                jumlahPerUkuran.clear()
+                kainInputs.clear()
                 catatan = ""
                 formError = null
             },
@@ -1125,24 +1764,264 @@ private fun OrderCuttingTab(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun AdminKainInputRow(
+    nomor: Int,
+    entry: AdminKainInput,
+    stokKainList: List<StokKain>,
+    onPick: (StokKain) -> Unit,
+    onChangeJumlah: (String) -> Unit,
+    onChangeYardPerPcs: (String) -> Unit,
+    onRemove: () -> Unit
+) {
+    var jenisExpanded by remember { mutableStateOf(false) }
+    var warnaExpanded by remember { mutableStateOf(false) }
+    val selectedKain = stokKainList.find { it.id == entry.kainId }
+    val selectedJenis = selectedKain?.nama_kain.orEmpty()
+    val jenisOptions = stokKainList.map { it.nama_kain }.filter { it.isNotBlank() }.distinct().sorted()
+    val warnaOptions = stokKainList
+        .filter { it.nama_kain == selectedJenis }
+        .sortedWith(compareBy<StokKain> { it.nama_warna.orEmpty() }.thenBy { it.id })
+    val jumlah = entry.jumlahStr.toDoubleOrNull() ?: 0.0
+    val yardPerPcs = entry.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+    val estimasiPcs = if (jumlah > 0.0 && yardPerPcs > 0.0) kotlin.math.floor(jumlah / yardPerPcs).toInt() else null
+    val estimasiSisa = if (estimasiPcs != null) jumlah - estimasiPcs * yardPerPcs else 0.0
+    val stokKurang = selectedKain != null && jumlah > selectedKain.stok_tersedia
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Kain #$nomor", style = MaterialTheme.typography.labelMedium)
+                TextButton(onClick = onRemove) { Text("Hapus") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ExposedDropdownMenuBox(
+                    expanded = jenisExpanded,
+                    onExpandedChange = { jenisExpanded = it },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedJenis,
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        label = { Text("Jenis kain") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(jenisExpanded) },
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = jenisExpanded,
+                        onDismissRequest = { jenisExpanded = false }
+                    ) {
+                        if (jenisOptions.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Belum ada stok kain") },
+                                onClick = { jenisExpanded = false }
+                            )
+                        }
+                        jenisOptions.forEach { jenis ->
+                            val firstStock = stokKainList
+                                .filter { it.nama_kain == jenis }
+                                .maxByOrNull { it.stok_tersedia }
+                            DropdownMenuItem(
+                                text = { Text(jenis) },
+                                onClick = {
+                                    firstStock?.let(onPick)
+                                    jenisExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                ExposedDropdownMenuBox(
+                    expanded = warnaExpanded,
+                    onExpandedChange = { warnaExpanded = it && selectedJenis.isNotBlank() },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    OutlinedTextField(
+                        value = selectedKain?.nama_warna.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        singleLine = true,
+                        enabled = selectedJenis.isNotBlank(),
+                        label = { Text("Warna / stok") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(warnaExpanded) },
+                        modifier = Modifier
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(
+                        expanded = warnaExpanded,
+                        onDismissRequest = { warnaExpanded = false }
+                    ) {
+                        warnaOptions.forEach { kain ->
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val hex = kain.kode_hex_warna
+                                        if (!hex.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(10.dp)
+                                                    .background(parseAdminHexColor(hex), CircleShape)
+                                            )
+                                        }
+                                        Text(kain.nama_warna ?: "-")
+                                        Spacer(modifier = Modifier.weight(1f))
+                                        Text(
+                                            "${formatDouble(kain.stok_tersedia)} ${kain.satuan}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    onPick(kain)
+                                    warnaExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = entry.jumlahStr,
+                    onValueChange = onChangeJumlah,
+                    label = { Text("Dipakai (${selectedKain?.satuan ?: "unit"})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = stokKurang,
+                    supportingText = {
+                        selectedKain?.let { kain ->
+                            val sisa = kain.stok_tersedia - jumlah
+                            Text(
+                                if (stokKurang) "Stok ${formatDouble(kain.stok_tersedia)}"
+                                else "Sisa ${formatDouble(sisa.coerceAtLeast(0.0))}"
+                            )
+                        }
+                    },
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = entry.yardPerPcsStr,
+                    onValueChange = onChangeYardPerPcs,
+                    label = { Text("1 pcs = ? yard") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (estimasiPcs != null) {
+                Text(
+                    text = "~ $estimasiPcs pcs dari kain ini, sisa ${formatDouble(estimasiSisa)} ${selectedKain?.satuan ?: ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private fun parseAdminHexColor(hex: String): Color {
+    return try {
+        Color(android.graphics.Color.parseColor(hex))
+    } catch (_: Exception) {
+        Color.Gray
+    }
+}
+
+private fun formatDouble(value: Double): String {
+    return if (value % 1.0 == 0.0) value.toInt().toString() else "%.2f".format(value)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 private fun HasilCuttingTab(
     batches: List<BatchProduksi>,
+    karyawanJahit: List<UserProfile>,
     isLoading: Boolean,
-    onRefresh: () -> Unit
+    isSubmitting: Boolean,
+    onRefresh: () -> Unit,
+    onProsesKeJahit: (BatchProduksi, PenugasanWorker) -> Unit
 ) {
+    val selectedJahitByBatch = remember { mutableStateMapOf<String, String>() }
+    val expandedJahitByBatch = remember { mutableStateMapOf<String, Boolean>() }
+    var selectedStatusMenu by rememberSaveable { mutableStateOf("pending") }
+    val uniqueBatches = remember(batches) { batches.distinctBy { it.id } }
+    val pendingBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "PENDING_CUTTING" } }
+    val prosesBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "CUTTING_IN_PROGRESS" } }
+    val selesaiBatches = remember(uniqueBatches) {
+        uniqueBatches.filter { it.status == "CUTTING_DONE" }
+    }
+    val visibleBatches = when (selectedStatusMenu) {
+        "pending" -> pendingBatches
+        "proses" -> prosesBatches
+        else -> selesaiBatches
+    }
+    val emptyMessage = when (selectedStatusMenu) {
+        "pending" -> "Belum ada cutting pending"
+        "proses" -> "Belum ada cutting yang sedang diproses"
+        else -> "Belum ada cutting selesai"
+    }
+
     PullToRefreshBox(
         isRefreshing = isLoading,
         onRefresh = onRefresh,
         modifier = Modifier.fillMaxSize()
     ) {
-        if (!isLoading && batches.isEmpty()) {
-            EmptyScreen("Belum ada batch yang selesai")
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(batches, key = { it.id }) { batch ->
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusMenuButton(
+                        label = "Pending",
+                        count = pendingBatches.size,
+                        selected = selectedStatusMenu == "pending",
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedStatusMenu = "pending" }
+                    )
+                    StatusMenuButton(
+                        label = "Proses",
+                        count = prosesBatches.size,
+                        selected = selectedStatusMenu == "proses",
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedStatusMenu = "proses" }
+                    )
+                    StatusMenuButton(
+                        label = "Selesai",
+                        count = selesaiBatches.size,
+                        selected = selectedStatusMenu == "selesai",
+                        modifier = Modifier.weight(1f),
+                        onClick = { selectedStatusMenu = "selesai" }
+                    )
+                }
+            }
+
+            if (!isLoading && visibleBatches.isEmpty()) {
+                item { EmptyScreen(emptyMessage) }
+            } else {
+                items(visibleBatches, key = { it.id }) { batch ->
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -1183,6 +2062,126 @@ private fun HasilCuttingTab(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                            if (batch.detail_ukuran.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Hasil cutting per ukuran",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    batch.detail_ukuran.sortedBy { it.ukuran }.forEach { detail ->
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.surfaceVariant,
+                                            shape = RoundedCornerShape(999.dp)
+                                        ) {
+                                            Text(
+                                                text = "${detail.ukuran} ${detail.jumlah_pcs} pcs",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (batch.kain_digunakan.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = "Kain dipakai",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                batch.kain_digunakan.forEach { kain ->
+                                    Text(
+                                        text = "${kain.nama_kain}: ${formatDouble(kain.jumlah_dipakai)} ${kain.satuan}",
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            if (batch.status == "CUTTING_DONE") {
+                                val selectedUid = selectedJahitByBatch[batch.id].orEmpty()
+                                val selectedJahit = karyawanJahit.find { it.uid == selectedUid }
+                                val expanded = expandedJahitByBatch[batch.id] ?: false
+
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Proses ke Jahit",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        ExposedDropdownMenuBox(
+                                            expanded = expanded,
+                                            onExpandedChange = { expandedJahitByBatch[batch.id] = it }
+                                        ) {
+                                            OutlinedTextField(
+                                                value = selectedJahit?.name.orEmpty(),
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                singleLine = true,
+                                                label = { Text("Kepala Jahit") },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                                                modifier = Modifier
+                                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                                    .fillMaxWidth()
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = expanded,
+                                                onDismissRequest = { expandedJahitByBatch[batch.id] = false }
+                                            ) {
+                                                if (karyawanJahit.isEmpty()) {
+                                                    DropdownMenuItem(
+                                                        text = { Text("Belum ada kepala jahit") },
+                                                        onClick = { expandedJahitByBatch[batch.id] = false }
+                                                    )
+                                                }
+                                                karyawanJahit.forEach { pekerja ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(pekerja.name) },
+                                                        onClick = {
+                                                            selectedJahitByBatch[batch.id] = pekerja.uid
+                                                            expandedJahitByBatch[batch.id] = false
+                                                        }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val pekerja = selectedJahit ?: return@Button
+                                                onProsesKeJahit(
+                                                    batch,
+                                                    PenugasanWorker(uid = pekerja.uid, nama = pekerja.name)
+                                                )
+                                            },
+                                            enabled = !isSubmitting && selectedJahit != null,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (isSubmitting) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(18.dp),
+                                                    strokeWidth = 2.dp,
+                                                    color = MaterialTheme.colorScheme.onPrimary
+                                                )
+                                            } else {
+                                                Text("Proses ke Jahit")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             val penugasan = batch.penugasan
                             if (penugasan != null) {
                                 Spacer(modifier = Modifier.height(4.dp))
@@ -1200,6 +2199,33 @@ private fun HasilCuttingTab(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun StatusMenuButton(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = containerColor,
+        tonalElevation = if (selected) 0.dp else 1.dp,
+        onClick = onClick
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(label, color = contentColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text("$count", color = contentColor, fontSize = 16.sp, fontWeight = FontWeight.Bold)
         }
     }
 }

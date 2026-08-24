@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,11 +33,18 @@ import com.yoki.zarqaproduction.util.toFormattedDate
 fun BatchCard(
     batch: BatchProduksi,
     onPrimaryAction: () -> Unit,
-    primaryLabel: String
+    primaryLabel: String,
+    focusLabel: String = "Yang dikerjakan",
+    helperText: String? = null
 ) {
-    val totalAwal = batch.total_pcs
-    val pcsSaatIni = batch.pcs_saat_ini ?: batch.total_pcs
+    val totalAwal = batch.total_pcs.coerceAtLeast(0)
+    val pcsSaatIni = (batch.pcs_saat_ini ?: batch.total_pcs).coerceAtLeast(0)
+    val progress = if (totalAwal > 0) (pcsSaatIni.toFloat() / totalAwal.toFloat()).coerceIn(0f, 1f) else 0f
     val needsSync = batch.pcs_saat_ini == null
+    val sizeText = batch.detail_ukuran
+        .filter { it.jumlah_pcs > 0 }
+        .joinToString("  ") { "${it.ukuran} ${it.jumlah_pcs}" }
+        .ifBlank { "-" }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -43,12 +52,14 @@ fun BatchCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            // Header: nama model + status
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
@@ -56,133 +67,194 @@ fun BatchCard(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    if (needsSync) {
-                        Text(
-                            text = "Belum sinkron",
-                            fontSize = 11.sp,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    WarnaChip(
+                        namaWarna = batch.nama_warna,
+                        kodeHexWarna = batch.kode_hex_warna,
+                        kodeHexList = batch.kode_hex_list,
+                    )
                 }
                 StatusChip(status = batch.status)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Warna + tanggal
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                WarnaChip(
-                    namaWarna = batch.nama_warna,
-                    kodeHexWarna = batch.kode_hex_warna,
-                    kodeHexList = batch.kode_hex_list,
+            if (needsSync) {
+                Text(
+                    text = "Data belum sinkron, tarik refresh sebelum input hasil.",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.error
                 )
-                if (batch.createdAt != null) {
-                    val daysSince = batch.createdAt.daysSince()
-                    val dateStr = batch.createdAt.toFormattedDate()
-                    val dayLabel = when {
-                        daysSince == 0L -> "Hari ini"
-                        daysSince == 1L -> "Kemarin"
-                        else            -> "Hari ke-$daysSince"
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = focusLabel,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "$pcsSaatIni pcs",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Text(
-                        text = "$dateStr · $dayLabel",
+                        text = "Ukuran: $sizeText",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                batch.detail_ukuran
+                    .filter { it.jumlah_pcs > 0 }
+                    .take(8)
+                    .forEach { detail ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(999.dp)
+                        ) {
+                            Text(
+                                text = "${detail.ukuran} x${detail.jumlah_pcs}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+            }
 
-            // Ringkasan angka
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                InfoMetric(label = "Total batch", value = "$totalAwal pcs")
+                InfoMetric(label = "Ukuran", value = "${batch.detail_ukuran.size}")
+                InfoMetric(label = "Dibuat", value = batchAgeLabel(batch), alignEnd = true)
+            }
+
+            helperText?.takeIf { it.isNotBlank() }?.let {
+                Text(
+                    text = it,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Button(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = onPrimaryAction
+            ) {
+                Text(text = primaryLabel)
+            }
+        }
+    }
+}
+
+@Composable
+fun WorkerQueueSummary(
+    title: String,
+    batches: List<BatchProduksi>,
+    activeStatuses: Set<String>
+) {
+    val active = batches.filter { it.status in activeStatuses }
+    val waiting = batches.size - active.size
+    val activePcs = active.sumOf { it.pcs_saat_ini ?: it.total_pcs }
+    val totalPcs = batches.sumOf { it.pcs_saat_ini ?: it.total_pcs }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
+                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = "Total awal",
-                        fontSize = 11.sp,
+                        text = "${batches.size} batch - $totalPcs pcs",
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = "$totalAwal pcs",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Saat ini",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "$pcsSaatIni pcs",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = "Varian",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "${batch.detail_ukuran.size} ukuran",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Detail ukuran
-            if (batch.detail_ukuran.isNotEmpty()) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    batch.detail_ukuran.forEach { detail ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
-                            Text(
-                                text = "${detail.ukuran} ${detail.jumlah_pcs} pcs",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            // Aksi
-            Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
-                    text = "Aksi",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = "$activePcs pcs aktif",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                Button(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onPrimaryAction
-                ) {
-                    Text(text = primaryLabel)
-                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SummaryPill(label = "Menunggu", value = waiting.toString(), modifier = Modifier.weight(1f))
+                SummaryPill(label = "Diproses", value = active.size.toString(), modifier = Modifier.weight(1f))
             }
         }
     }
+}
+
+@Composable
+private fun SummaryPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun InfoMetric(label: String, value: String, alignEnd: Boolean = false) {
+    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
+        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+private fun batchAgeLabel(batch: BatchProduksi): String {
+    val createdAt = batch.createdAt ?: return "-"
+    val daysSince = createdAt.daysSince()
+    val dateStr = createdAt.toFormattedDate()
+    val dayLabel = when (daysSince) {
+        0L -> "Hari ini"
+        1L -> "Kemarin"
+        else -> "H-$daysSince"
+    }
+    return "$dayLabel, $dateStr"
 }

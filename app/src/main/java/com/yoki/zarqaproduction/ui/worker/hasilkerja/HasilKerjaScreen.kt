@@ -232,6 +232,8 @@ private fun HasilKerjaEntryCard(entry: HasilKerjaEntry) {
         try { Color(android.graphics.Color.parseColor(hex)) } catch (e: Exception) { Color.Gray }
     }
     val statusLabel = statusLabel(entry.statusDari, entry.statusKe)
+    val ukuranBerhasil = entry.detailUkuran.filter { it.jumlah_pcs > 0 }
+    val ukuranReject = entry.detailReject.filter { it.jumlah_pcs > 0 }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -286,6 +288,26 @@ private fun HasilKerjaEntryCard(entry: HasilKerjaEntry) {
                 )
             }
 
+            if (ukuranBerhasil.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                SizeBreakdown(
+                    label = "Ukuran dikerjakan",
+                    items = ukuranBerhasil,
+                    isError = false
+                )
+            }
+
+            if (entry.pcsReject > 0 && ukuranReject.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                SizeBreakdown(
+                    label = "Ukuran reject",
+                    items = ukuranReject,
+                    isError = true
+                )
+            }
+
+            WorkerBadges(entry)
+
             Spacer(Modifier.height(10.dp))
 
             Row(
@@ -311,6 +333,73 @@ private fun HasilKerjaEntryCard(entry: HasilKerjaEntry) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SizeBreakdown(
+    label: String,
+    items: List<com.yoki.zarqaproduction.data.model.DetailUkuran>,
+    isError: Boolean
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            label,
+            fontSize = 11.sp,
+            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            items.sortedBy { it.ukuran }.forEach { item ->
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isError) MaterialTheme.colorScheme.errorContainer
+                        else MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        "${item.ukuran} x ${item.jumlah_pcs}",
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (isError) MaterialTheme.colorScheme.onErrorContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkerBadges(entry: HasilKerjaEntry) {
+    val workers = listOfNotNull(
+        entry.namaCutting?.takeIf { it.isNotBlank() }?.let { "Cutting: $it" },
+        entry.namaJahit?.takeIf { it.isNotBlank() }?.let { "Jahit: $it" },
+        entry.namaSteam?.takeIf { it.isNotBlank() }?.let { "Steam: $it" }
+    )
+    if (workers.isEmpty()) return
+
+    Spacer(Modifier.height(10.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        workers.forEach { worker ->
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+            ) {
+                Text(
+                    worker,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Medium
+                )
             }
         }
     }

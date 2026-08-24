@@ -1,6 +1,5 @@
 package com.yoki.zarqaproduction.ui.worker.cutting
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,11 +11,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -25,15 +22,11 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -55,7 +48,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -65,22 +57,11 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
-import com.yoki.zarqaproduction.data.model.KainDigunakan
-import com.yoki.zarqaproduction.data.model.StokKain
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.ui.common.BatchCard
+import com.yoki.zarqaproduction.ui.common.WorkerQueueSummary
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
 import kotlinx.coroutines.launch
-
-/** Input satu baris kain di bottom sheet: pilih dari stok + jumlah (yard/kg). */
-data class KainTerpilih(
-    val kain_id: String = "",
-    val nama_kain: String = "",
-    val nama_warna: String? = null,
-    val kode_hex_warna: String? = null,
-    val satuan: String = "yard",
-    val jumlahStr: String = ""
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,32 +90,17 @@ fun CuttingScreen(
     var catatan by rememberSaveable { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
 
-    // Stok kain / pemilihan kain dipakai (multi-row)
-    val stokKainList by viewModel.stokKain.collectAsStateWithLifecycle()
-    LaunchedEffect(Unit) { viewModel.loadStokKain() }
-    val kainTerpilih = remember { mutableStateMapOf<Int, KainTerpilih>() }
-
     // Inisialisasi ViewModel dengan uid user
     LaunchedEffect(userProfile.uid) {
         viewModel.initialize(userProfile.uid)
     }
 
-    // Inisialisasi hasil cutting per ukuran + kain dari batch saat batch baru dipilih
+    // Inisialisasi hasil cutting per ukuran saat batch baru dipilih
     LaunchedEffect(batchToFinish) {
         keJahitPerUkuran.clear()
-        kainTerpilih.clear()
         val batch = batchToFinish ?: return@LaunchedEffect
         batch.detail_ukuran.forEach { detail ->
             keJahitPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
-        }
-        // Pre-fill kain dari batch.kain_digunakan (kalau sudah pernah di-set)
-        batch.kain_digunakan.forEachIndexed { i, k ->
-            kainTerpilih[i] = KainTerpilih(
-                kain_id = k.kain_id,
-                nama_kain = k.nama_kain,
-                satuan = k.satuan,
-                jumlahStr = if (k.jumlah_dipakai > 0.0) k.jumlah_dipakai.toString() else ""
-            )
         }
     }
 
@@ -211,11 +177,24 @@ fun CuttingScreen(
                         }
                     }
                 } else {
+                    item {
+                        WorkerQueueSummary(
+                            title = "Ringkasan Cutting",
+                            batches = batches,
+                            activeStatuses = setOf("CUTTING_IN_PROGRESS")
+                        )
+                    }
                     items(batches, key = { it.id }) { batch ->
                         val isPending = batch.status == "PENDING_CUTTING"
                         BatchCard(
                             batch = batch,
                             primaryLabel = if (isPending) "Mulai Cutting" else "Selesai & Input",
+                            focusLabel = if (isPending) "Rencana cutting" else "Sedang dicutting",
+                            helperText = if (isPending) {
+                                "Stok kain akan dipakai saat mulai cutting."
+                            } else {
+                                "Input hasil aktual per ukuran saat cutting selesai."
+                            },
                             onPrimaryAction = {
                                 if (isPending) {
                                     batchToStart = batch
@@ -341,57 +320,6 @@ fun CuttingScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                Text(
-                    text = "Kain yang Dipakai",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                if (kainTerpilih.isEmpty()) {
-                    Text(
-                        text = "Belum ada kain dipilih. Klik tombol di bawah untuk menambah.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-
-                kainTerpilih.keys.sorted().forEach { idx ->
-                    val entry = kainTerpilih[idx]!!
-                    val availableKain = stokKainList.filter { kain ->
-                        kainTerpilih.entries.none { (i, e) -> i != idx && e.kain_id == kain.id }
-                    }
-                    KainInputRow(
-                        entry = entry,
-                        availableKain = availableKain,
-                        onPick = { picked ->
-                            kainTerpilih[idx] = entry.copy(
-                                kain_id = picked.id,
-                                nama_kain = picked.nama_kain,
-                                nama_warna = picked.nama_warna,
-                                kode_hex_warna = picked.kode_hex_warna,
-                                satuan = picked.satuan
-                            )
-                        },
-                        onChangeJumlah = { v -> kainTerpilih[idx] = entry.copy(jumlahStr = v) },
-                        onRemove = { kainTerpilih.remove(idx) }
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-
-                OutlinedButton(
-                    onClick = {
-                        val nextIdx = (kainTerpilih.keys.maxOrNull() ?: -1) + 1
-                        kainTerpilih[nextIdx] = KainTerpilih()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("+ Tambah Kain")
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
                 OutlinedTextField(
                     value = catatan,
                     onValueChange = { catatan = it },
@@ -429,16 +357,6 @@ fun CuttingScreen(
                                 inputError = "Hasil cutting ($hasilCutting) melebihi jumlah batch ($pcsBatas)"
                             else -> {
                                 val batchId = batch.id
-                                val kainDipakai = kainTerpilih.values
-                                    .filter { it.kain_id.isNotBlank() && (it.jumlahStr.toDoubleOrNull() ?: 0.0) > 0.0 }
-                                    .map {
-                                        KainDigunakan(
-                                            kain_id = it.kain_id,
-                                            nama_kain = it.nama_kain,
-                                            satuan = it.satuan,
-                                            jumlah_dipakai = it.jumlahStr.toDoubleOrNull() ?: 0.0
-                                        )
-                                    }
                                 scope.launch { bottomSheetState.hide() }
                                 batchToFinish = null
                                 viewModel.finishCutting(
@@ -451,7 +369,7 @@ fun CuttingScreen(
                                     detailKeJahit      = detailKeJahit,
                                     detailDisimpan     = detailDisimpan,
                                     catatan            = catatan.ifBlank { null },
-                                    kainDipakai        = kainDipakai.ifEmpty { null }
+                                    kainDipakai        = null
                                 ) { success ->
                                     scope.launch {
                                         snackbarHostState.showSnackbar(
@@ -470,136 +388,3 @@ fun CuttingScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun KainInputRow(
-    entry: KainTerpilih,
-    availableKain: List<StokKain>,
-    onPick: (StokKain) -> Unit,
-    onChangeJumlah: (String) -> Unit,
-    onRemove: () -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = availableKain.find { it.id == entry.kain_id }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ExposedDropdownMenuBox(
-                expanded = expanded,
-                onExpandedChange = { expanded = !expanded },
-                modifier = Modifier.weight(1f)
-            ) {
-                OutlinedTextField(
-                    value = selected?.nama_kain ?: "",
-                    onValueChange = {},
-                    readOnly = true,
-                    label = { Text("Pilih kain") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                    modifier = Modifier
-                        .menuAnchor()
-                        .fillMaxWidth()
-                )
-                ExposedDropdownMenu(
-                    expanded = expanded,
-                    onDismissRequest = { expanded = false }
-                ) {
-                    if (availableKain.isEmpty()) {
-                        DropdownMenuItem(
-                            text = { Text("Tidak ada kain tersedia") },
-                            onClick = { expanded = false }
-                        )
-                    }
-                    availableKain.forEach { kain ->
-                        DropdownMenuItem(
-                            text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val hex = kain.kode_hex_warna
-                                    if (!hex.isNullOrBlank()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .background(parseHexColor(hex), CircleShape)
-                                        )
-                                    }
-                                    Text(kain.nama_kain)
-                                    Text(
-                                        text = "(${kain.satuan})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Spacer(modifier = Modifier.weight(1f))
-                                    Text(
-                                        text = "${kain.stok_tersedia}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            },
-                            onClick = {
-                                onPick(kain)
-                                expanded = false
-                            }
-                        )
-                    }
-                }
-            }
-            TextButton(onClick = onRemove) {
-                Text("✕", color = MaterialTheme.colorScheme.error)
-            }
-        }
-        if (selected != null) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val hex = selected.kode_hex_warna
-                if (!hex.isNullOrBlank()) {
-                    Box(
-                        modifier = Modifier
-                            .size(14.dp)
-                            .background(parseHexColor(hex), CircleShape)
-                    )
-                }
-                if (!selected.nama_warna.isNullOrBlank()) {
-                    Text(
-                        text = selected.nama_warna,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = "${selected.stok_tersedia} ${selected.satuan}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Spacer(modifier = Modifier.height(4.dp))
-        OutlinedTextField(
-            value = entry.jumlahStr,
-            onValueChange = onChangeJumlah,
-            label = { Text("Jumlah (${entry.satuan})") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-private fun parseHexColor(hex: String): Color {
-    return try {
-        Color(android.graphics.Color.parseColor(hex))
-    } catch (_: Exception) {
-        Color.Gray
-    }
-}

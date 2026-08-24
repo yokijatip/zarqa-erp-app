@@ -60,10 +60,27 @@ data class PenugasanWorker(
 data class StokKain(
     val id: String = "",
     val nama_kain: String = "",
+    val warna_id: String? = null,
     val nama_warna: String? = null,
     val kode_hex_warna: String? = null,
     val satuan: String = "",
-    val stok_tersedia: Double = 0.0
+    val stok_tersedia: Double = 0.0,
+    val stok_terpakai: Double = 0.0,
+    val harga_per_unit: Double? = null,
+    val catatan: String? = null
+)
+
+data class RiwayatStokKain(
+    val id: String = "",
+    val tipe: String = "",
+    val jumlah: Double = 0.0,
+    val stok_sebelum: Double = 0.0,
+    val stok_sesudah: Double = 0.0,
+    val catatan: String? = null,
+    val supplier: String? = null,
+    val tanggal_beli: String? = null,
+    val harga_per_unit: Double? = null,
+    val timestamp: Timestamp? = null
 )
 
 /**

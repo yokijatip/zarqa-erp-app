@@ -5,6 +5,7 @@ import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.BatchProduksi
+import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.RejectAttribusi
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
@@ -20,6 +21,11 @@ data class HasilKerjaEntry(
     val statusKe: String,
     val pcsBerhasil: Int,
     val pcsReject: Int,
+    val detailUkuran: List<DetailUkuran>,
+    val detailReject: List<DetailUkuran>,
+    val namaCutting: String?,
+    val namaJahit: String?,
+    val namaSteam: String?,
     val timestamp: Timestamp?,
     val rejectAttribusi: RejectAttribusi? = null
 )
@@ -120,6 +126,11 @@ class HasilKerjaRepository {
                     return@mapNotNull null
                 }
 
+                val detailUkuran = doc.getDetailUkuran("detail_ukuran")
+                    .ifEmpty { batch?.detail_ukuran.orEmpty() }
+                val detailReject = doc.getDetailUkuran("detail_reject")
+                    .ifEmpty { doc.getDetailUkuran("detail_reject_ukuran") }
+
                 HasilKerjaEntry(
                     batchId         = batchId,
                     namaModel       = batch?.nama_model ?: "—",
@@ -130,6 +141,11 @@ class HasilKerjaRepository {
                     statusKe        = doc.getString("status_ke") ?: "",
                     pcsBerhasil     = pcsBerhasil,
                     pcsReject       = pcsReject,
+                    detailUkuran    = detailUkuran,
+                    detailReject    = detailReject,
+                    namaCutting     = batch?.penugasan?.cutting?.nama,
+                    namaJahit       = batch?.penugasan?.jahit?.nama,
+                    namaSteam       = batch?.penugasan?.steam?.nama,
                     timestamp       = doc.getTimestamp("timestamp"),
                     rejectAttribusi = attribusi
                 )
@@ -139,6 +155,22 @@ class HasilKerjaRepository {
         } catch (e: Exception) {
             android.util.Log.e("HasilKerja", "ERROR: ${e.javaClass.simpleName}: ${e.message}", e)
             Result.failure(e)
+        }
+    }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.getDetailUkuran(field: String): List<DetailUkuran> {
+        @Suppress("UNCHECKED_CAST")
+        val raw = get(field) as? List<Map<String, Any?>> ?: return emptyList()
+        return raw.mapNotNull { item ->
+            val ukuran = item["ukuran"] as? String ?: return@mapNotNull null
+            val jumlah = when (val value = item["jumlah_pcs"] ?: item["pcs"]) {
+                is Long -> value.toInt()
+                is Int -> value
+                is Double -> value.toInt()
+                is Number -> value.toInt()
+                else -> 0
+            }
+            if (jumlah <= 0) null else DetailUkuran(ukuran = ukuran, jumlah_pcs = jumlah)
         }
     }
 }

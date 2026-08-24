@@ -44,12 +44,13 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
         _error.value = null
         listener?.remove()
         listener = repository.listenToBatchByStatuses(
-            statuses = listOf("JAHIT_DONE", "STEAM_IN_PROGRESS")
+            statuses = listOf("JAHIT_DONE", "STEAM_IN_PROGRESS", "STEAM_DONE")
         ) { all ->
             val filtered = all.filter { batch ->
                 when (batch.status) {
                     "JAHIT_DONE"        -> batch.penugasan?.steam?.uid == currentUid
                     "STEAM_IN_PROGRESS" -> batch.penugasan?.steam?.uid == currentUid
+                    "STEAM_DONE"        -> batch.penugasan?.steam?.uid == currentUid
                     else -> false
                 }
             }
