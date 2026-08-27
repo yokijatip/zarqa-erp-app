@@ -30,6 +30,19 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _processingBatchIds = MutableStateFlow<Set<String>>(emptySet())
+    val processingBatchIds: StateFlow<Set<String>> = _processingBatchIds
+
+    private fun markProcessing(batchId: String): Boolean {
+        if (batchId in _processingBatchIds.value) return false
+        _processingBatchIds.value = _processingBatchIds.value + batchId
+        return true
+    }
+
+    private fun unmarkProcessing(batchId: String) {
+        _processingBatchIds.value = _processingBatchIds.value - batchId
+    }
+
     fun initialize(uid: String) {
         if (currentUid == uid) return
         currentUid = uid
@@ -44,7 +57,12 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
         _error.value = null
         listener?.remove()
         listener = repository.listenToBatchByStatuses(
-            statuses = listOf("CUTTING_DONE", "JAHIT_IN_PROGRESS")
+            statuses = listOf("CUTTING_DONE", "JAHIT_IN_PROGRESS"),
+            onError = { e ->
+                Timber.e(e, "Gagal listener jahit")
+                _error.value = e.message
+                _isLoading.value = false
+            }
         ) { all ->
             val filtered = all.filter { batch ->
                 when (batch.status) {
@@ -72,16 +90,21 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startJahit(batchId: String, uid: String, nama: String, onResult: (Boolean) -> Unit) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.startProcess(
-                batchId      = batchId,
-                statusDari   = "CUTTING_DONE",
-                statusBaru   = "JAHIT_IN_PROGRESS",
-                penugasanKey = "jahit",
-                uid          = uid,
-                nama         = nama
-            ).onSuccess { onResult(true) }
-             .onFailure { Timber.e(it, "Gagal mulai jahit"); onResult(false) }
+            try {
+                repository.startProcess(
+                    batchId      = batchId,
+                    statusDari   = "CUTTING_DONE",
+                    statusBaru   = "JAHIT_IN_PROGRESS",
+                    penugasanKey = "jahit",
+                    uid          = uid,
+                    nama         = nama
+                ).onSuccess { onResult(true) }
+                 .onFailure { Timber.e(it, "Gagal mulai jahit"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 
@@ -96,10 +119,15 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
         catatan: String?,
         onResult: (Boolean) -> Unit
     ) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.submitJahitPartial(batchId, uid, nama, detailBerhasil, detailReject, catatan)
-                .onSuccess { onResult(true) }
-                .onFailure { Timber.e(it, "Gagal setor parsial jahit"); onResult(false) }
+            try {
+                repository.submitJahitPartial(batchId, uid, nama, detailBerhasil, detailReject, catatan)
+                    .onSuccess { onResult(true) }
+                    .onFailure { Timber.e(it, "Gagal setor parsial jahit"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 
@@ -113,10 +141,15 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
         catatan: String?,
         onResult: (Boolean) -> Unit
     ) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.submitJahitFinal(batchId, uid, nama, detailBerhasil, detailReject, catatan)
-                .onSuccess { onResult(true) }
-                .onFailure { Timber.e(it, "Gagal selesai jahit"); onResult(false) }
+            try {
+                repository.submitJahitFinal(batchId, uid, nama, detailBerhasil, detailReject, catatan)
+                    .onSuccess { onResult(true) }
+                    .onFailure { Timber.e(it, "Gagal selesai jahit"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 

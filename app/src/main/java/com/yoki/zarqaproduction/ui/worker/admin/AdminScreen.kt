@@ -1,5 +1,9 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
+import android.content.Context
+import android.content.Intent
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,6 +79,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.google.firebase.Firebase
@@ -85,6 +90,7 @@ import com.yoki.zarqaproduction.data.model.DetailKeluar
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.KainDigunakan
 import com.yoki.zarqaproduction.data.model.ModelBaju
+import com.yoki.zarqaproduction.data.model.MasterKain
 import com.yoki.zarqaproduction.data.model.PenugasanWorker
 import com.yoki.zarqaproduction.data.model.RiwayatStokKain
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
@@ -95,6 +101,8 @@ import com.yoki.zarqaproduction.ui.common.EmptyScreen
 import com.yoki.zarqaproduction.ui.common.StatusChip
 import com.yoki.zarqaproduction.ui.common.WarnaChip
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,8 +116,10 @@ fun AdminScreen(
     val stokList by viewModel.stokList.collectAsStateWithLifecycle()
     val modelList by viewModel.modelList.collectAsStateWithLifecycle()
     val warnaList by viewModel.warnaList.collectAsStateWithLifecycle()
+    val masterKainList by viewModel.masterKainList.collectAsStateWithLifecycle()
     val karyawanCutting by viewModel.karyawanCutting.collectAsStateWithLifecycle()
     val karyawanJahit by viewModel.karyawanJahit.collectAsStateWithLifecycle()
+    val karyawanSteam by viewModel.karyawanSteam.collectAsStateWithLifecycle()
     val stokKainList by viewModel.stokKainList.collectAsStateWithLifecycle()
     val riwayatStokKain by viewModel.riwayatStokKain.collectAsStateWithLifecycle()
     val batchSelesai by viewModel.batchSelesai.collectAsStateWithLifecycle()
@@ -122,7 +132,7 @@ fun AdminScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { 4 })
+    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { 3 })
 
     // Pastikan listener batch-selesai aktif
     LaunchedEffect(Unit) { viewModel.loadBatchSelesai() }
@@ -196,12 +206,7 @@ fun AdminScreen(
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    text = { Text("Order Cutting") }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    text = { Text("Hasil Cutting") }
+                    text = { Text("Produksi") }
                 )
             }
 
@@ -217,12 +222,13 @@ fun AdminScreen(
                     )
                     1 -> StokKainTab(
                         stokKainList = stokKainList,
+                        masterKainList = masterKainList,
                         warnaList = warnaList,
                         riwayatList = riwayatStokKain,
                         isSubmitting = isSubmitting,
                         onRefresh = viewModel::loadStokKain,
-                        onTambah = { nama, warna, satuan, stokAwal, harga, catatan ->
-                            viewModel.tambahStokKain(nama, warna, satuan, stokAwal, harga, catatan) { success ->
+                        onTambah = { masterKain, warna, satuan, stokAwal, harga, catatan ->
+                            viewModel.tambahStokKain(masterKain.id, masterKain.nama_kain, warna, satuan, stokAwal, harga, catatan) { success ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
                                         if (success) "Kain berhasil ditambahkan."
@@ -253,13 +259,18 @@ fun AdminScreen(
                         },
                         onLoadRiwayat = viewModel::loadRiwayatStokKain
                     )
-                    2 -> OrderCuttingTab(
+                    2 -> ProduksiHubTab(
                         modelList = modelList,
                         warnaList = warnaList,
                         stokKainList = stokKainList,
+                        batchSelesai = batchSelesai,
                         karyawanCutting = karyawanCutting,
+                        karyawanJahit = karyawanJahit,
+                        karyawanSteam = karyawanSteam,
+                        isBatchLoading = isBatchLoading,
                         isSubmitting = isSubmitting,
-                        onSubmit = { model, warnaId, warnaNama, warnaHex, detailUkuran, kainDigunakan, penugasan, catatan ->
+                        onRefreshBatch = viewModel::loadBatchSelesai,
+                        onSubmitCutting = { model, warnaId, warnaNama, warnaHex, detailUkuran, kainDigunakan, penugasan, catatan ->
                             viewModel.buatOrderCutting(
                                 model = model,
                                 warnaId = warnaId,
@@ -278,23 +289,44 @@ fun AdminScreen(
                                     )
                                 }
                             }
-                        }
-                    )
-                    3 -> HasilCuttingTab(
-                        batches = batchSelesai,
-                        karyawanJahit = karyawanJahit,
-                        isLoading = isBatchLoading,
-                        isSubmitting = isSubmitting,
-                        onRefresh = viewModel::loadBatchSelesai,
+                        },
                         onProsesKeJahit = { batch, pekerja ->
                             viewModel.prosesKeJahit(
                                 batchId = batch.id,
-                                pekerjaJahit = pekerja
+                                pekerjaJahit = pekerja,
+                                dibuatOlehUid = userProfile.uid
                             ) { success ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
                                         if (success) "Batch diproses ke jahit."
                                         else "Gagal proses ke jahit. Coba lagi."
+                                    )
+                                }
+                            }
+                        },
+                        onBatalkanCutting = { batch ->
+                            viewModel.batalkanCutting(
+                                batchId = batch.id,
+                                dibatalkanOlehUid = userProfile.uid,
+                                dibatalkanOlehNama = userProfile.name.ifBlank { "Admin Gudang" }
+                            ) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Order cutting dibatalkan."
+                                        else "Gagal membatalkan order cutting."
+                                    )
+                                }
+                            }
+                        },
+                        onProsesKeSteam = { batch, pekerja ->
+                            viewModel.prosesKeSteam(
+                                batchId = batch.id,
+                                pekerjaSteam = pekerja
+                            ) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Batch diproses ke steam."
+                                        else "Gagal proses ke steam. Coba lagi."
                                     )
                                 }
                             }
@@ -307,6 +339,244 @@ fun AdminScreen(
 }
 
 // ─── Tab 1: Stok Barang Jadi ────────────────────────────────────────────────
+
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ProduksiHubTab(
+    modelList: List<ModelBaju>,
+    warnaList: List<Warna>,
+    stokKainList: List<StokKain>,
+    batchSelesai: List<BatchProduksi>,
+    karyawanCutting: List<UserProfile>,
+    karyawanJahit: List<UserProfile>,
+    karyawanSteam: List<UserProfile>,
+    isBatchLoading: Boolean,
+    isSubmitting: Boolean,
+    onRefreshBatch: () -> Unit,
+    onSubmitCutting: (ModelBaju, String?, String?, String?, List<DetailUkuran>, List<KainDigunakan>, PenugasanWorker?, String?) -> Unit,
+    onProsesKeJahit: (BatchProduksi, PenugasanWorker) -> Unit,
+    onBatalkanCutting: (BatchProduksi) -> Unit,
+    onProsesKeSteam: (BatchProduksi, PenugasanWorker) -> Unit
+) {
+    var selectedMenu by rememberSaveable { mutableStateOf("order") }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProductionMenuButton("Order Cutting", selectedMenu == "order", Modifier.weight(1f)) { selectedMenu = "order" }
+            ProductionMenuButton("Hasil Cutting", selectedMenu == "cutting", Modifier.weight(1f)) { selectedMenu = "cutting" }
+            ProductionMenuButton("Jahit ke Steam", selectedMenu == "steam", Modifier.weight(1f)) { selectedMenu = "steam" }
+            ProductionMenuButton("Rekap", selectedMenu == "rekap", Modifier.weight(1f)) { selectedMenu = "rekap" }
+        }
+
+        when (selectedMenu) {
+            "order" -> OrderCuttingTab(
+                modelList = modelList,
+                warnaList = warnaList,
+                stokKainList = stokKainList,
+                karyawanCutting = karyawanCutting,
+                isSubmitting = isSubmitting,
+                onSubmit = onSubmitCutting
+            )
+            "cutting" -> HasilCuttingTab(
+                batches = batchSelesai,
+                karyawanJahit = karyawanJahit,
+                isLoading = isBatchLoading,
+                isSubmitting = isSubmitting,
+                onRefresh = onRefreshBatch,
+                onProsesKeJahit = onProsesKeJahit,
+                onBatalkanCutting = onBatalkanCutting
+            )
+            "steam" -> SiapSteamTab(
+                batches = batchSelesai,
+                karyawanSteam = karyawanSteam,
+                isLoading = isBatchLoading,
+                isSubmitting = isSubmitting,
+                onRefresh = onRefreshBatch,
+                onProsesKeSteam = onProsesKeSteam
+            )
+            "rekap" -> RekapCuttingTab(
+                batches = batchSelesai,
+                isLoading = isBatchLoading,
+                onRefresh = onRefreshBatch
+            )
+            else -> SiapSteamTab(
+                batches = batchSelesai,
+                karyawanSteam = karyawanSteam,
+                isLoading = isBatchLoading,
+                isSubmitting = isSubmitting,
+                onRefresh = onRefreshBatch,
+                onProsesKeSteam = onProsesKeSteam
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProductionMenuButton(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val container = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+    val content = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(12.dp),
+        color = container,
+        tonalElevation = if (selected) 0.dp else 1.dp,
+        onClick = onClick
+    ) {
+        Text(
+            text = label,
+            color = content,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SiapSteamTab(
+    batches: List<BatchProduksi>,
+    karyawanSteam: List<UserProfile>,
+    isLoading: Boolean,
+    isSubmitting: Boolean,
+    onRefresh: () -> Unit,
+    onProsesKeSteam: (BatchProduksi, PenugasanWorker) -> Unit
+) {
+    val selectedSteamByBatch = remember { mutableStateMapOf<String, String>() }
+    val expandedSteamByBatch = remember { mutableStateMapOf<String, Boolean>() }
+    val visibleBatches = remember(batches) { batches.distinctBy { it.id }.filter { it.status == "JAHIT_DONE" } }
+
+    PullToRefreshBox(
+        isRefreshing = isLoading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (!isLoading && visibleBatches.isEmpty()) {
+                item { EmptyScreen("Belum ada jahit selesai yang siap steam") }
+            } else {
+                items(visibleBatches, key = { it.id }) { batch ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        elevation = CardDefaults.cardElevation(1.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    batch.nama_model,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusChip(batch.status)
+                            }
+                            if (!batch.nama_warna.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                WarnaChip(batch.nama_warna, batch.kode_hex_warna)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                batch.detail_ukuran.sortedBy { it.ukuran }.forEach { detail ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        shape = RoundedCornerShape(999.dp)
+                                    ) {
+                                        Text(
+                                            text = "${detail.ukuran} ${detail.jumlah_pcs} pcs",
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            val selectedUid = selectedSteamByBatch[batch.id].orEmpty()
+                            val selectedSteam = karyawanSteam.find { it.uid == selectedUid }
+                            val expanded = expandedSteamByBatch[batch.id] ?: false
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ExposedDropdownMenuBox(
+                                expanded = expanded,
+                                onExpandedChange = { expandedSteamByBatch[batch.id] = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = selectedSteam?.name.orEmpty(),
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    singleLine = true,
+                                    label = { Text("Kepala Steam") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                                    modifier = Modifier
+                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                        .fillMaxWidth()
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expandedSteamByBatch[batch.id] = false }
+                                ) {
+                                    if (karyawanSteam.isEmpty()) {
+                                        DropdownMenuItem(
+                                            text = { Text("Belum ada kepala steam") },
+                                            onClick = { expandedSteamByBatch[batch.id] = false }
+                                        )
+                                    }
+                                    karyawanSteam.forEach { pekerja ->
+                                        DropdownMenuItem(
+                                            text = { Text(pekerja.name) },
+                                            onClick = {
+                                                selectedSteamByBatch[batch.id] = pekerja.uid
+                                                expandedSteamByBatch[batch.id] = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Button(
+                                onClick = {
+                                    val pekerja = selectedSteam ?: return@Button
+                                    onProsesKeSteam(batch, PenugasanWorker(uid = pekerja.uid, nama = pekerja.name))
+                                },
+                                enabled = !isSubmitting && selectedSteam != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                if (isSubmitting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Text("Proses ke Steam")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -462,11 +732,12 @@ private fun StokTab(
 @Composable
 private fun StokKainTab(
     stokKainList: List<StokKain>,
+    masterKainList: List<MasterKain>,
     warnaList: List<Warna>,
     riwayatList: List<RiwayatStokKain>,
     isSubmitting: Boolean,
     onRefresh: () -> Unit,
-    onTambah: (String, Warna?, String, Double, Double?, String?) -> Unit,
+    onTambah: (MasterKain, Warna?, String, Double, Double?, String?) -> Unit,
     onRestock: (StokKain, Double, String?, String?, Double?) -> Unit,
     onKurangi: (StokKain, Double, String?) -> Unit,
     onLoadRiwayat: (String) -> Unit
@@ -616,11 +887,12 @@ private fun StokKainTab(
 
     if (showTambah) {
         TambahKainDialog(
+            masterKainList = masterKainList,
             warnaList = warnaList,
             isSubmitting = isSubmitting,
             onDismiss = { showTambah = false },
-            onSubmit = { nama, warna, satuan, stokAwal, harga, catatan ->
-                onTambah(nama, warna, satuan, stokAwal, harga, catatan)
+            onSubmit = { masterKain, warna, satuan, stokAwal, harga, catatan ->
+                onTambah(masterKain, warna, satuan, stokAwal, harga, catatan)
                 showTambah = false
             }
         )
@@ -696,19 +968,22 @@ private fun StokKainSummary(label: String, value: String, modifier: Modifier = M
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TambahKainDialog(
+    masterKainList: List<MasterKain>,
     warnaList: List<Warna>,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (String, Warna?, String, Double, Double?, String?) -> Unit
+    onSubmit: (MasterKain, Warna?, String, Double, Double?, String?) -> Unit
 ) {
-    var nama by rememberSaveable { mutableStateOf("") }
+    var masterKainId by rememberSaveable { mutableStateOf("") }
     var satuan by rememberSaveable { mutableStateOf("yard") }
     var stokAwal by rememberSaveable { mutableStateOf("") }
     var harga by rememberSaveable { mutableStateOf("") }
     var catatan by rememberSaveable { mutableStateOf("") }
     var warnaId by rememberSaveable { mutableStateOf("") }
+    var masterExpanded by remember { mutableStateOf(false) }
     var warnaExpanded by remember { mutableStateOf(false) }
     var satuanExpanded by remember { mutableStateOf(false) }
+    val selectedMasterKain = masterKainList.find { it.id == masterKainId }
     val selectedWarna = warnaList.find { it.id == warnaId }
 
     AlertDialog(
@@ -716,7 +991,32 @@ private fun TambahKainDialog(
         title = { Text("Tambah Kain Baru") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = nama, onValueChange = { nama = it }, label = { Text("Nama kain") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                ExposedDropdownMenuBox(expanded = masterExpanded, onExpandedChange = { masterExpanded = it }) {
+                    OutlinedTextField(
+                        value = selectedMasterKain?.nama_kain.orEmpty(),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Jenis kain") },
+                        placeholder = { Text("Pilih dari master kain") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(masterExpanded) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = masterExpanded, onDismissRequest = { masterExpanded = false }) {
+                        if (masterKainList.isEmpty()) {
+                            DropdownMenuItem(text = { Text("Belum ada master kain") }, onClick = { masterExpanded = false })
+                        } else {
+                            masterKainList.forEach { kain ->
+                                DropdownMenuItem(
+                                    text = { Text(kain.nama_kain) },
+                                    onClick = {
+                                        masterKainId = kain.id
+                                        masterExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
                 ExposedDropdownMenuBox(expanded = warnaExpanded, onExpandedChange = { warnaExpanded = it }) {
                     OutlinedTextField(
                         value = selectedWarna?.nama_warna.orEmpty(),
@@ -758,9 +1058,11 @@ private fun TambahKainDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSubmit(nama, selectedWarna, satuan, stokAwal.toDoubleOrNull() ?: 0.0, harga.toDoubleOrNull(), catatan.ifBlank { null })
+                    selectedMasterKain?.let { kain ->
+                        onSubmit(kain, selectedWarna, satuan, stokAwal.toDoubleOrNull() ?: 0.0, harga.toDoubleOrNull(), catatan.ifBlank { null })
+                    }
                 },
-                enabled = !isSubmitting && nama.isNotBlank()
+                enabled = !isSubmitting && selectedMasterKain != null
             ) { Text("Simpan") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
@@ -1284,13 +1586,15 @@ private fun OrderCuttingTab(
     val selectedWarnaOption = warnaOptions.find { it.id == selectedWarnaId }
 
     val selectedKaryawan = karyawanCutting.find { it.uid == selectedKaryawanId }
+    val defaultYardPerPcs = selectedModel?.kebutuhan_yard_per_pcs?.get(selectedUkuran)?.takeIf { it > 0.0 }
+    val defaultYardPerPcsText = defaultYardPerPcs?.let { formatDouble(it) }.orEmpty()
 
     val orderedKainKeys = kainInputs.keys.sorted()
     val estimasiPerKain = orderedKainKeys.mapNotNull { key ->
         val input = kainInputs[key] ?: return@mapNotNull null
         val kain = stokKainList.find { it.id == input.kainId } ?: return@mapNotNull null
-        val yard = input.jumlahStr.toDoubleOrNull() ?: 0.0
-        val yardPerPcs = input.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+        val yard = parseDecimal(input.jumlahStr)
+        val yardPerPcs = parseDecimal(input.yardPerPcsStr)
         if (yard <= 0.0 || yardPerPcs <= 0.0) return@mapNotNull null
         val pcs = kotlin.math.floor(yard / yardPerPcs).toInt()
         AdminKainEstimasi(
@@ -1468,6 +1772,10 @@ private fun OrderCuttingTab(
                                     text = { Text(ukuran) },
                                     onClick = {
                                         selectedUkuran = ukuran
+                                        val defaultText = selectedModel?.kebutuhan_yard_per_pcs?.get(ukuran)?.takeIf { it > 0.0 }?.let { formatDouble(it) }.orEmpty()
+                                        kainInputs.keys.toList().forEach { key ->
+                                            kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(yardPerPcsStr = defaultText)
+                                        }
                                         formError = null
                                         dropdownUkuranExpanded = false
                                     }
@@ -1487,7 +1795,7 @@ private fun OrderCuttingTab(
 
         if (selectedModel != null) {
             val totalKain = orderedKainKeys.sumOf { key ->
-                kainInputs[key]?.jumlahStr?.toDoubleOrNull() ?: 0.0
+                parseDecimal(kainInputs[key]?.jumlahStr.orEmpty())
             }
 
             Card(
@@ -1513,7 +1821,7 @@ private fun OrderCuttingTab(
                         TextButton(
                             onClick = {
                                 val nextKey = ((kainInputs.keys.maxOrNull() ?: -1) + 1)
-                                kainInputs[nextKey] = AdminKainInput()
+                                kainInputs[nextKey] = AdminKainInput(yardPerPcsStr = defaultYardPerPcsText)
                                 formError = null
                             }
                         ) {
@@ -1540,11 +1848,12 @@ private fun OrderCuttingTab(
                                     formError = null
                                 },
                                 onChangeJumlah = { jumlah ->
-                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(jumlahStr = jumlah)
+                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(jumlahStr = normalizeDecimalInput(jumlah))
                                     formError = null
                                 },
+                                defaultYardPerPcsText = defaultYardPerPcsText,
                                 onChangeYardPerPcs = { yardPerPcs ->
-                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(yardPerPcsStr = yardPerPcs)
+                                    kainInputs[key] = (kainInputs[key] ?: AdminKainInput()).copy(yardPerPcsStr = normalizeDecimalInput(yardPerPcs))
                                     formError = null
                                 },
                                 onRemove = { kainInputs.remove(key) }
@@ -1700,7 +2009,7 @@ private fun OrderCuttingTab(
                 val kainDigunakan = orderedKainKeys.map { key ->
                     val input = kainInputs[key] ?: AdminKainInput()
                     val kain = stokKainList.find { it.id == input.kainId }
-                    val jumlah = input.jumlahStr.toDoubleOrNull() ?: 0.0
+                    val jumlah = parseDecimal(input.jumlahStr)
                     if (kain == null) {
                         formError = "Pilih kain pada baris kain #${orderedKainKeys.indexOf(key) + 1}"
                         return@Button
@@ -1709,7 +2018,7 @@ private fun OrderCuttingTab(
                         formError = "Isi jumlah kain pada ${kain.nama_kain}"
                         return@Button
                     }
-                    val yardPerPcs = input.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+                    val yardPerPcs = parseDecimal(input.yardPerPcsStr)
                     if (yardPerPcs <= 0.0) {
                         formError = "Isi kebutuhan yard per pcs pada ${kain.nama_kain}"
                         return@Button
@@ -1768,6 +2077,7 @@ private fun AdminKainInputRow(
     nomor: Int,
     entry: AdminKainInput,
     stokKainList: List<StokKain>,
+    defaultYardPerPcsText: String,
     onPick: (StokKain) -> Unit,
     onChangeJumlah: (String) -> Unit,
     onChangeYardPerPcs: (String) -> Unit,
@@ -1781,8 +2091,8 @@ private fun AdminKainInputRow(
     val warnaOptions = stokKainList
         .filter { it.nama_kain == selectedJenis }
         .sortedWith(compareBy<StokKain> { it.nama_warna.orEmpty() }.thenBy { it.id })
-    val jumlah = entry.jumlahStr.toDoubleOrNull() ?: 0.0
-    val yardPerPcs = entry.yardPerPcsStr.toDoubleOrNull() ?: 0.0
+    val jumlah = parseDecimal(entry.jumlahStr)
+    val yardPerPcs = parseDecimal(entry.yardPerPcsStr)
     val estimasiPcs = if (jumlah > 0.0 && yardPerPcs > 0.0) kotlin.math.floor(jumlah / yardPerPcs).toInt() else null
     val estimasiSisa = if (estimasiPcs != null) jumlah - estimasiPcs * yardPerPcs else 0.0
     val stokKurang = selectedKain != null && jumlah > selectedKain.stok_tersedia
@@ -1924,9 +2234,12 @@ private fun AdminKainInputRow(
                 OutlinedTextField(
                     value = entry.yardPerPcsStr,
                     onValueChange = onChangeYardPerPcs,
-                    label = { Text("1 pcs = ? yard") },
+                    label = { Text("Yard / pcs") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
+                    supportingText = {
+                        if (defaultYardPerPcsText.isNotBlank()) Text("Master: $defaultYardPerPcsText yard/pcs")
+                    },
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -1950,7 +2263,338 @@ private fun parseAdminHexColor(hex: String): Color {
 }
 
 private fun formatDouble(value: Double): String {
-    return if (value % 1.0 == 0.0) value.toInt().toString() else "%.2f".format(value)
+    return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+}
+
+private fun parseDecimal(value: String): Double {
+    return value.trim().replace(',', '.').toDoubleOrNull() ?: 0.0
+}
+
+private fun normalizeDecimalInput(value: String): String {
+    return value.replace(',', '.')
+}
+
+private fun cuttingAssignmentRows(batches: List<BatchProduksi>): List<BatchProduksi> {
+    return batches
+        .distinctBy { it.id }
+        .filter { it.status in listOf("PENDING_CUTTING", "CUTTING_IN_PROGRESS", "CUTTING_DONE") }
+        .filter { !it.dari_potongan }
+        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+}
+
+private data class CuttingRekapGroup(
+    val nama: String,
+    val rows: List<BatchProduksi>,
+    val totalPcs: Int,
+    val totalKain: String
+)
+
+private fun cuttingAssignmentGroups(rows: List<BatchProduksi>): List<CuttingRekapGroup> {
+    return rows
+        .groupBy { it.penugasan?.cutting?.nama?.takeIf { nama -> nama.isNotBlank() } ?: "Belum ditugaskan" }
+        .map { (nama, groupRows) ->
+            CuttingRekapGroup(
+                nama = nama,
+                rows = groupRows.sortedByDescending { it.createdAt?.seconds ?: 0L },
+                totalPcs = groupRows.sumOf { it.total_pcs },
+                totalKain = batchTotalKainGroupText(groupRows)
+            )
+        }
+        .sortedBy { it.nama }
+}
+
+private fun batchJenisKainText(batch: BatchProduksi): String {
+    return batch.kain_digunakan
+        .joinToString(", ") { it.nama_kain }
+        .ifBlank { "-" }
+}
+
+private fun batchTotalKainText(batch: BatchProduksi): String {
+    return batch.kain_digunakan
+        .joinToString(", ") { "${formatDouble(it.jumlah_dipakai)} ${it.satuan}" }
+        .ifBlank { "-" }
+}
+
+private fun batchTotalKainGroupText(rows: List<BatchProduksi>): String {
+    return rows
+        .flatMap { it.kain_digunakan }
+        .groupBy { "${it.nama_kain}__${it.satuan}" }
+        .map { (key, items) ->
+            val parts = key.split("__")
+            "${parts.first()} ${formatDouble(items.sumOf { it.jumlah_dipakai })} ${parts.getOrElse(1) { "" }}".trim()
+        }
+        .joinToString(", ")
+        .ifBlank { "-" }
+}
+
+private fun batchUkuranText(batch: BatchProduksi): String {
+    return batch.detail_ukuran
+        .filter { it.jumlah_pcs > 0 }
+        .sortedBy { it.ukuran }
+        .joinToString(", ") { "${it.ukuran}: ${it.jumlah_pcs}" }
+        .ifBlank { "-" }
+}
+
+private fun batchYardPerPcsText(batch: BatchProduksi): String {
+    val totalYard = batch.kain_digunakan
+        .filter { it.satuan.equals("yard", ignoreCase = true) }
+        .sumOf { it.jumlah_dipakai }
+    val totalPcs = batch.total_pcs.takeIf { it > 0 } ?: (batch.pcs_saat_ini ?: 0)
+    if (totalYard <= 0.0 || totalPcs <= 0) return "-"
+    return "${formatDouble(totalYard / totalPcs)} yd/pcs"
+}
+
+private fun exportCuttingRekapPdf(context: Context, rows: List<BatchProduksi>): Result<Unit> = runCatching {
+    val document = PdfDocument()
+    val pageWidth = 842
+    val pageHeight = 595
+    val margin = 28f
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 10f
+        color = android.graphics.Color.rgb(17, 24, 39)
+    }
+    val headerPaint = Paint(paint).apply {
+        textSize = 16f
+        isFakeBoldText = true
+    }
+    val tableHeaderPaint = Paint(paint).apply {
+        textSize = 9f
+        isFakeBoldText = true
+        color = android.graphics.Color.WHITE
+    }
+    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.rgb(229, 231, 235)
+        strokeWidth = 1f
+    }
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun text(value: String, max: Int): String {
+        return if (value.length <= max) value else value.take(max - 1) + "..."
+    }
+
+    var pageNumber = 1
+    var page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+    var canvas = page.canvas
+    var y = margin
+
+    fun drawPageHeader() {
+        y = margin
+        canvas.drawText("Rekap Penugasan Cutting", margin, y, headerPaint)
+        y += 16f
+        paint.textSize = 9f
+        canvas.drawText("Dipisahkan per kepala cutting.", margin, y, paint)
+        y += 14f
+    }
+
+    fun drawTableHeader() {
+        fillPaint.color = android.graphics.Color.rgb(17, 24, 39)
+        canvas.drawRect(margin, y, pageWidth - margin, y + 22f, fillPaint)
+        canvas.drawText("Model", margin + 6f, y + 15f, tableHeaderPaint)
+        canvas.drawText("Warna", margin + 150f, y + 15f, tableHeaderPaint)
+        canvas.drawText("Jenis Kain", margin + 245f, y + 15f, tableHeaderPaint)
+        canvas.drawText("Total Kain", margin + 375f, y + 15f, tableHeaderPaint)
+        canvas.drawText("PCS", margin + 485f, y + 15f, tableHeaderPaint)
+        canvas.drawText("Yard/Pcs", margin + 535f, y + 15f, tableHeaderPaint)
+        canvas.drawText("Ukuran", margin + 605f, y + 15f, tableHeaderPaint)
+        y += 26f
+    }
+
+    fun newPage() {
+        document.finishPage(page)
+        pageNumber += 1
+        page = document.startPage(PdfDocument.PageInfo.Builder(pageWidth, pageHeight, pageNumber).create())
+        canvas = page.canvas
+        drawPageHeader()
+    }
+
+    drawPageHeader()
+    paint.textSize = 8.5f
+
+    cuttingAssignmentGroups(rows).forEach { group ->
+        if (y > pageHeight - 58f) newPage()
+        paint.textSize = 10f
+        paint.isFakeBoldText = true
+        canvas.drawText("${group.nama} - ${group.totalPcs} pcs", margin, y, paint)
+        paint.isFakeBoldText = false
+        paint.textSize = 8f
+        y += 12f
+        canvas.drawText(text("Total kain: ${group.totalKain}", 120), margin, y, paint)
+        y += 8f
+        drawTableHeader()
+        paint.textSize = 8.5f
+        group.rows.forEach { batch ->
+            if (y > pageHeight - 38f) {
+                newPage()
+                paint.textSize = 10f
+                paint.isFakeBoldText = true
+                canvas.drawText("${group.nama} - lanjutan", margin, y, paint)
+                paint.isFakeBoldText = false
+                y += 12f
+                drawTableHeader()
+                paint.textSize = 8.5f
+            }
+            canvas.drawText(text(batch.nama_model, 26), margin + 6f, y + 12f, paint)
+            canvas.drawText(text(batch.nama_warna ?: "-", 16), margin + 150f, y + 12f, paint)
+            canvas.drawText(text(batchJenisKainText(batch), 22), margin + 245f, y + 12f, paint)
+            canvas.drawText(text(batchTotalKainText(batch), 18), margin + 375f, y + 12f, paint)
+            canvas.drawText("${batch.total_pcs}", margin + 485f, y + 12f, paint)
+            canvas.drawText(batchYardPerPcsText(batch), margin + 535f, y + 12f, paint)
+            canvas.drawText(text(batchUkuranText(batch), 34), margin + 605f, y + 12f, paint)
+            canvas.drawLine(margin, y + 20f, pageWidth - margin, y + 20f, linePaint)
+            y += 22f
+        }
+        y += 10f
+    }
+
+    document.finishPage(page)
+    val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+    val file = File(dir, "rekap-penugasan-cutting.pdf")
+    FileOutputStream(file).use { output -> document.writeTo(output) }
+    document.close()
+
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "application/pdf"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, "Export Rekap Cutting"))
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RekapCuttingTab(
+    batches: List<BatchProduksi>,
+    isLoading: Boolean,
+    onRefresh: () -> Unit
+) {
+    val context = LocalContext.current
+    val rows = remember(batches) { cuttingAssignmentRows(batches) }
+    val groups = remember(rows) { cuttingAssignmentGroups(rows) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+
+    PullToRefreshBox(
+        isRefreshing = isLoading,
+        onRefresh = onRefresh,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Rekap Penugasan Cutting", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Menampilkan batch cutting pertama kali ditugaskan, sebelum diproses ke jahit.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                        )
+                        Button(
+                            onClick = {
+                                exportError = exportCuttingRekapPdf(context, rows).exceptionOrNull()?.message
+                            },
+                            enabled = rows.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Export PDF")
+                        }
+                        exportError?.let {
+                            Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+
+            if (!isLoading && rows.isEmpty()) {
+                item { EmptyScreen("Belum ada penugasan cutting") }
+            } else {
+                groups.forEach { group ->
+                    item(key = "head-${group.nama}") {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(group.nama, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${group.rows.size} batch · ${group.totalPcs} pcs",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                                )
+                                Text(
+                                    "Total kain: ${group.totalKain}",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.75f)
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "table-${group.nama}") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Model", Modifier.weight(1.1f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Jenis Kain", Modifier.weight(1f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Total Kain", Modifier.weight(0.8f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("Est.", Modifier.weight(0.6f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    items(group.rows, key = { it.id }) { batch ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            elevation = CardDefaults.cardElevation(1.dp)
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.Top) {
+                                    Column(Modifier.weight(1.1f)) {
+                                        Text(batch.nama_model, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(batch.nama_warna ?: "-", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text(batchJenisKainText(batch), Modifier.weight(1f), fontSize = 11.sp)
+                                    Text(batchTotalKainText(batch), Modifier.weight(0.8f), fontSize = 11.sp)
+                                    Text("${batch.total_pcs}", Modifier.weight(0.6f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
+                                        Text(
+                                            batchYardPerPcsText(batch),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    }
+                                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                        Text(
+                                            batch.status,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Text(batchUkuranText(batch), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1961,16 +2605,25 @@ private fun HasilCuttingTab(
     isLoading: Boolean,
     isSubmitting: Boolean,
     onRefresh: () -> Unit,
-    onProsesKeJahit: (BatchProduksi, PenugasanWorker) -> Unit
+    onProsesKeJahit: (BatchProduksi, PenugasanWorker) -> Unit,
+    onBatalkanCutting: (BatchProduksi) -> Unit
 ) {
     val selectedJahitByBatch = remember { mutableStateMapOf<String, String>() }
     val expandedJahitByBatch = remember { mutableStateMapOf<String, Boolean>() }
     var selectedStatusMenu by rememberSaveable { mutableStateOf("pending") }
+    var cancelTarget by remember { mutableStateOf<BatchProduksi?>(null) }
     val uniqueBatches = remember(batches) { batches.distinctBy { it.id } }
     val pendingBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "PENDING_CUTTING" } }
     val prosesBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "CUTTING_IN_PROGRESS" } }
     val selesaiBatches = remember(uniqueBatches) {
-        uniqueBatches.filter { it.status == "CUTTING_DONE" }
+        val assignedSourceIds = uniqueBatches
+            .filter { it.status == "CUTTING_DONE" && it.dari_potongan && !it.sumber_batch_id.isNullOrBlank() }
+            .mapNotNull { it.sumber_batch_id }
+            .toSet()
+        uniqueBatches.filter { batch ->
+            batch.status == "CUTTING_DONE" &&
+                (batch.dari_potongan || batch.id !in assignedSourceIds)
+        }
     }
     val visibleBatches = when (selectedStatusMenu) {
         "pending" -> pendingBatches
@@ -1981,6 +2634,31 @@ private fun HasilCuttingTab(
         "pending" -> "Belum ada cutting pending"
         "proses" -> "Belum ada cutting yang sedang diproses"
         else -> "Belum ada cutting selesai"
+    }
+
+    cancelTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { if (!isSubmitting) cancelTarget = null },
+            title = { Text("Batalkan order cutting?") },
+            text = {
+                Text("Stok kain yang sudah dipakai untuk ${target.nama_model} akan dikembalikan.")
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isSubmitting,
+                    onClick = {
+                        onBatalkanCutting(target)
+                        cancelTarget = null
+                    }
+                ) { Text("Batalkan") }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSubmitting,
+                    onClick = { cancelTarget = null }
+                ) { Text("Tutup") }
+            }
+        )
     }
 
     PullToRefreshBox(
@@ -2022,10 +2700,18 @@ private fun HasilCuttingTab(
                 item { EmptyScreen(emptyMessage) }
             } else {
                 items(visibleBatches, key = { it.id }) { batch ->
+                    val sudahDitugaskanJahit = batch.status == "CUTTING_DONE" && batch.dari_potongan
+                    val siapDitugaskanJahit = batch.status == "CUTTING_DONE" && !batch.dari_potongan
+                    val cardColor = when {
+                        sudahDitugaskanJahit -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                        siapDitugaskanJahit -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                        batch.status == "CUTTING_IN_PROGRESS" -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+                        else -> MaterialTheme.colorScheme.surface
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        colors = CardDefaults.cardColors(containerColor = cardColor),
                         elevation = CardDefaults.cardElevation(1.dp)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
@@ -2045,6 +2731,23 @@ private fun HasilCuttingTab(
                             if (!batch.nama_warna.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 WarnaChip(batch.nama_warna, batch.kode_hex_warna)
+                            }
+                            if (sudahDitugaskanJahit || siapDitugaskanJahit) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (sudahDitugaskanJahit) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary
+                                ) {
+                                    Text(
+                                        text = if (sudahDitugaskanJahit)
+                                            "Sudah ditugaskan ke Jahit${batch.penugasan?.jahit?.nama?.let { ": $it" } ?: ""}"
+                                        else "Siap ditugaskan ke Jahit",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (sudahDitugaskanJahit) MaterialTheme.colorScheme.onTertiary else MaterialTheme.colorScheme.onPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
@@ -2102,7 +2805,17 @@ private fun HasilCuttingTab(
                                     )
                                 }
                             }
-                            if (batch.status == "CUTTING_DONE") {
+                            if (batch.status == "PENDING_CUTTING") {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = { cancelTarget = batch },
+                                    enabled = !isSubmitting,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Batalkan Order")
+                                }
+                            }
+                            if (siapDitugaskanJahit) {
                                 val selectedUid = selectedJahitByBatch[batch.id].orEmpty()
                                 val selectedJahit = karyawanJahit.find { it.uid == selectedUid }
                                 val expanded = expandedJahitByBatch[batch.id] ?: false

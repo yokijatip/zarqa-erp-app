@@ -20,11 +20,15 @@ class BarangJadiRepository {
      * Update otomatis setiap ada batch COMPLETED atau barang keluar dicatat.
      * Panggil .remove() di onCleared() ViewModel.
      */
-    fun listenToStokBarangJadi(onUpdate: (List<StokBarangJadi>) -> Unit): ListenerRegistration {
+    fun listenToStokBarangJadi(
+        onError: (Exception) -> Unit = {},
+        onUpdate: (List<StokBarangJadi>) -> Unit
+    ): ListenerRegistration {
         return firestore.collection("stok_barang_jadi")
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
                     Timber.e(error, "Error listener stok barang jadi")
+                    onError(error)
                     return@addSnapshotListener
                 }
                 val stok = snapshot?.documents?.mapNotNull { doc ->

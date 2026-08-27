@@ -30,6 +30,19 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _processingBatchIds = MutableStateFlow<Set<String>>(emptySet())
+    val processingBatchIds: StateFlow<Set<String>> = _processingBatchIds
+
+    private fun markProcessing(batchId: String): Boolean {
+        if (batchId in _processingBatchIds.value) return false
+        _processingBatchIds.value = _processingBatchIds.value + batchId
+        return true
+    }
+
+    private fun unmarkProcessing(batchId: String) {
+        _processingBatchIds.value = _processingBatchIds.value - batchId
+    }
+
     fun initialize(uid: String) {
         if (currentUid == uid) return
         currentUid = uid
@@ -44,7 +57,12 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
         _error.value = null
         listener?.remove()
         listener = repository.listenToBatchByStatuses(
-            statuses = listOf("JAHIT_DONE", "STEAM_IN_PROGRESS", "STEAM_DONE")
+            statuses = listOf("JAHIT_DONE", "STEAM_IN_PROGRESS", "STEAM_DONE"),
+            onError = { e ->
+                Timber.e(e, "Gagal listener steam")
+                _error.value = e.message
+                _isLoading.value = false
+            }
         ) { all ->
             val filtered = all.filter { batch ->
                 when (batch.status) {
@@ -73,16 +91,21 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startSteam(batchId: String, uid: String, nama: String, onResult: (Boolean) -> Unit) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.startProcess(
-                batchId      = batchId,
-                statusDari   = "JAHIT_DONE",
-                statusBaru   = "STEAM_IN_PROGRESS",
-                penugasanKey = "steam",
-                uid          = uid,
-                nama         = nama
-            ).onSuccess { onResult(true) }
-             .onFailure { Timber.e(it, "Gagal mulai steam"); onResult(false) }
+            try {
+                repository.startProcess(
+                    batchId      = batchId,
+                    statusDari   = "JAHIT_DONE",
+                    statusBaru   = "STEAM_IN_PROGRESS",
+                    penugasanKey = "steam",
+                    uid          = uid,
+                    nama         = nama
+                ).onSuccess { onResult(true) }
+                 .onFailure { Timber.e(it, "Gagal mulai steam"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 
@@ -97,10 +120,15 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
         catatan: String?,
         onResult: (Boolean) -> Unit
     ) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.submitSteam(batchId, uid, nama, pcsBerhasil, detailUkuran, detailReject, catatan)
-                .onSuccess { onResult(true) }
-                .onFailure { Timber.e(it, "Gagal submit steam"); onResult(false) }
+            try {
+                repository.submitSteam(batchId, uid, nama, pcsBerhasil, detailUkuran, detailReject, catatan)
+                    .onSuccess { onResult(true) }
+                    .onFailure { Timber.e(it, "Gagal submit steam"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 
@@ -113,10 +141,15 @@ class SteamViewModel(application: Application) : AndroidViewModel(application) {
         catatan: String?,
         onResult: (Boolean) -> Unit
     ) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.completeSteamBatch(batchId, uid, nama, detailBerhasil, catatan)
-                .onSuccess { onResult(true) }
-                .onFailure { Timber.e(it, "Gagal selesaikan steam"); onResult(false) }
+            try {
+                repository.completeSteamBatch(batchId, uid, nama, detailBerhasil, catatan)
+                    .onSuccess { onResult(true) }
+                    .onFailure { Timber.e(it, "Gagal selesaikan steam"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 

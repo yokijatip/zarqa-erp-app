@@ -76,6 +76,7 @@ fun JahitScreen(
     val batches by viewModel.batches.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val processingBatchIds by viewModel.processingBatchIds.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -183,6 +184,7 @@ fun JahitScreen(
                     }
                     items(batches, key = { it.id }) { batch ->
                         val isAntri = batch.status == "CUTTING_DONE"
+                        val isProcessing = batch.id in processingBatchIds
                         BatchCard(
                             batch = batch,
                             primaryLabel = if (isAntri) "Mulai Jahit" else "Selesai & Input",
@@ -193,6 +195,7 @@ fun JahitScreen(
                                 "Bisa setor sebagian atau selesaikan semua ukuran."
                             },
                             onPrimaryAction = {
+                                if (isProcessing) return@BatchCard
                                 if (isAntri) {
                                     batchToStart = batch
                                 } else {
@@ -200,7 +203,8 @@ fun JahitScreen(
                                     batchToFinish = batch
                                     scope.launch { bottomSheetState.show() }
                                 }
-                            }
+                            },
+                            actionEnabled = !isProcessing
                         )
                     }
                 }
@@ -214,7 +218,7 @@ fun JahitScreen(
             title = { Text("Mulai Jahit") },
             text = { Text("Mulai proses jahit untuk ${batch.nama_model}?") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = batch.id !in processingBatchIds, onClick = {
                     batchToStart = null
                     viewModel.startJahit(batch.id, userProfile.uid, userProfile.name) { success ->
                         scope.launch {
@@ -349,7 +353,7 @@ fun JahitScreen(
 
                     if (isPartial) {
                         OutlinedButton(
-                            enabled = !needsSync,
+                            enabled = !needsSync && batch.id !in processingBatchIds,
                             onClick = {
                                 if (isOverflow) {
                                     inputError = "Total setoran melebihi sisa batch"
@@ -386,7 +390,7 @@ fun JahitScreen(
                     }
 
                     androidx.compose.material3.Button(
-                        enabled = !needsSync && (isFinal || totalSetor == 0),
+                        enabled = !needsSync && batch.id !in processingBatchIds && (isFinal || totalSetor == 0),
                         onClick = {
                             val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
                                 val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0

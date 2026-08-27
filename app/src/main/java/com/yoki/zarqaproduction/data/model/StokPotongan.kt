@@ -9,5 +9,6 @@ data class  StokPotongan(
     val ukuran: String = "",
     val stok_tersedia: Int = 0,
     val total_masuk: Int = 0,
-    val total_terpakai: Int = 0
+    val total_terpakai: Int = 0,
+    val sumber_cutting: List<SumberCutting> = emptyList()
 )

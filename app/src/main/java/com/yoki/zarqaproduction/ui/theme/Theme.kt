@@ -36,24 +36,31 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary              = Blue300,
-    onPrimary            = Blue950,
-    primaryContainer     = Blue950,
-    onPrimaryContainer   = Blue300,
+    primary              = Color(0xFF60A5FA),
+    onPrimary            = Color(0xFF071523),
+    primaryContainer     = Color(0xFF1E3A8A),
+    onPrimaryContainer   = Color(0xFFDBEAFE),
 
-    secondary            = Teal300,
-    onSecondary          = Slate950,
+    secondary            = Color(0xFF2DD4BF),
+    onSecondary          = Color(0xFF042F2E),
+    secondaryContainer   = Color(0xFF134E4A),
+    onSecondaryContainer = Color(0xFFCCFBF1),
 
-    background           = Slate950,
-    onBackground         = Slate300,
+    background           = Color(0xFF111827),
+    onBackground         = Color(0xFFE5E7EB),
 
-    surface              = Slate900,
-    onSurface            = Slate300,
-    surfaceVariant       = Slate800,
-    onSurfaceVariant     = Slate300,
+    surface              = Color(0xFF182235),
+    onSurface            = Color(0xFFE5E7EB),
+    surfaceVariant       = Color(0xFF243047),
+    onSurfaceVariant     = Color(0xFFB6C2D1),
 
-    error                = ErrorRed,
+    outline              = Color(0xFF475569),
+    outlineVariant       = Color(0xFF334155),
+
+    error                = Color(0xFFF87171),
     onError              = Color.White,
+    errorContainer       = Color(0xFF7F1D1D),
+    onErrorContainer     = Color(0xFFFEE2E2),
 )
 
 @Composable

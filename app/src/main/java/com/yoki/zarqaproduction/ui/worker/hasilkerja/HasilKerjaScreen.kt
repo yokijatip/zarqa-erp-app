@@ -50,6 +50,17 @@ fun HasilKerjaScreen(
     val totalBerhasil = entries.sumOf { it.pcsBerhasil }
     val totalReject   = entries.sumOf { it.pcsReject }
     val totalBatch    = entries.map { it.batchId }.distinct().size
+    val stageSummaries = remember(entries) {
+        listOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE").map { status ->
+            val stageEntries = entries.filter { it.statusKe == status }
+            WorkStageSummary(
+                label = statusLabel("", status),
+                batch = stageEntries.map { it.batchId }.distinct().size,
+                berhasil = stageEntries.sumOf { it.pcsBerhasil },
+                reject = stageEntries.sumOf { it.pcsReject }
+            )
+        }.filter { it.berhasil > 0 || it.reject > 0 }
+    }
 
     if (showDatePicker) {
         DatePickerDialog(
@@ -149,6 +160,10 @@ fun HasilKerjaScreen(
                             highlight = totalReject > 0
                         )
                     }
+                    if (stageSummaries.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        WorkStageSummaryTable(stageSummaries)
+                    }
                 }
             }
 
@@ -216,6 +231,63 @@ private fun StatCard(
                 color = if (highlight) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurface)
             Text(unit, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private data class WorkStageSummary(
+    val label: String,
+    val batch: Int,
+    val berhasil: Int,
+    val reject: Int
+)
+
+@Composable
+private fun WorkStageSummaryTable(items: List<WorkStageSummary>) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                "Ringkasan hasil kerja",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Proses", modifier = Modifier.weight(1.2f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Batch", modifier = Modifier.weight(0.7f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Berhasil", modifier = Modifier.weight(0.9f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Reject", modifier = Modifier.weight(0.7f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            items.forEach { item ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(item.label, modifier = Modifier.weight(1.2f), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(item.batch.toString(), modifier = Modifier.weight(0.7f), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${item.berhasil} pcs", modifier = Modifier.weight(0.9f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${item.reject} pcs",
+                        modifier = Modifier.weight(0.7f),
+                        fontSize = 12.sp,
+                        color = if (item.reject > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 }

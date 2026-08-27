@@ -29,6 +29,19 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _processingBatchIds = MutableStateFlow<Set<String>>(emptySet())
+    val processingBatchIds: StateFlow<Set<String>> = _processingBatchIds
+
+    private fun markProcessing(batchId: String): Boolean {
+        if (batchId in _processingBatchIds.value) return false
+        _processingBatchIds.value = _processingBatchIds.value + batchId
+        return true
+    }
+
+    private fun unmarkProcessing(batchId: String) {
+        _processingBatchIds.value = _processingBatchIds.value - batchId
+    }
+
     /** Dipanggil dari Screen saat pertama kali compose. */
     fun initialize(uid: String) {
         if (currentUid == uid) return
@@ -45,7 +58,12 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
         _error.value = null
         listener?.remove()
         listener = repository.listenToBatchByStatuses(
-            statuses = listOf("PENDING_CUTTING", "CUTTING_IN_PROGRESS")
+            statuses = listOf("PENDING_CUTTING", "CUTTING_IN_PROGRESS"),
+            onError = { e ->
+                Timber.e(e, "Gagal listener cutting")
+                _error.value = e.message
+                _isLoading.value = false
+            }
         ) { all ->
             val filtered = all.filter { batch ->
                 when (batch.status) {
@@ -73,17 +91,22 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun startCutting(batchId: String, uid: String, nama: String, totalPcs: Int, onResult: (Boolean) -> Unit) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.startProcess(
-                batchId            = batchId,
-                statusDari         = "PENDING_CUTTING",
-                statusBaru         = "CUTTING_IN_PROGRESS",
-                penugasanKey       = "cutting",
-                uid                = uid,
-                nama               = nama,
-                initialPcsSaatIni  = totalPcs
-            ).onSuccess { onResult(true) } // listener update UI otomatis
-             .onFailure { Timber.e(it, "Gagal mulai cutting"); onResult(false) }
+            try {
+                repository.startProcess(
+                    batchId            = batchId,
+                    statusDari         = "PENDING_CUTTING",
+                    statusBaru         = "CUTTING_IN_PROGRESS",
+                    penugasanKey       = "cutting",
+                    uid                = uid,
+                    nama               = nama,
+                    initialPcsSaatIni  = totalPcs
+                ).onSuccess { onResult(true) } // listener update UI otomatis
+                 .onFailure { Timber.e(it, "Gagal mulai cutting"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 
@@ -108,20 +131,25 @@ class CuttingViewModel(application: Application) : AndroidViewModel(application)
         kainDipakai: List<KainDigunakan>?,
         onResult: (Boolean) -> Unit
     ) {
+        if (!markProcessing(batchId)) return
         viewModelScope.launch {
-            repository.finishCuttingProcess(
-                batchId            = batchId,
-                uid                = uid,
-                nama               = nama,
-                pcsKeJahit         = pcsKeJahit,
-                pcsReject          = pcsReject,
-                detailRejectUkuran = detailRejectUkuran,
-                detailKeJahit      = detailKeJahit,
-                detailDisimpan     = detailDisimpan,
-                catatan            = catatan,
-                kainDipakai        = kainDipakai
-            ).onSuccess { onResult(true) }
-             .onFailure { Timber.e(it, "Gagal selesai cutting"); onResult(false) }
+            try {
+                repository.finishCuttingProcess(
+                    batchId            = batchId,
+                    uid                = uid,
+                    nama               = nama,
+                    pcsKeJahit         = pcsKeJahit,
+                    pcsReject          = pcsReject,
+                    detailRejectUkuran = detailRejectUkuran,
+                    detailKeJahit      = detailKeJahit,
+                    detailDisimpan     = detailDisimpan,
+                    catatan            = catatan,
+                    kainDipakai        = kainDipakai
+                ).onSuccess { onResult(true) }
+                 .onFailure { Timber.e(it, "Gagal selesai cutting"); onResult(false) }
+            } finally {
+                unmarkProcessing(batchId)
+            }
         }
     }
 

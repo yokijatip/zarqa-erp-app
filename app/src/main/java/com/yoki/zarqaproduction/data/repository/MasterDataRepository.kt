@@ -3,6 +3,7 @@ package com.yoki.zarqaproduction.data.repository
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.ModelBaju
+import com.yoki.zarqaproduction.data.model.MasterKain
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.data.model.Warna
 import com.yoki.zarqaproduction.data.model.WarnaTersedia
@@ -19,6 +20,17 @@ class MasterDataRepository {
 
     private val firestore = Firebase.firestore
 
+    private fun Map<String, Any?>.numberOrNull(key: String): Double? {
+        return when (val value = this[key]) {
+            is Double -> value
+            is Long -> value.toDouble()
+            is Int -> value.toDouble()
+            is Number -> value.toDouble()
+            is String -> value.toDoubleOrNull()
+            else -> null
+        }
+    }
+
     // ─── WARNA ──────────────────────────────────────────────────────────
 
     suspend fun listWarna(): Result<List<Warna>> = try {
@@ -33,6 +45,21 @@ class MasterDataRepository {
         Result.success(list)
     } catch (e: Exception) {
         Timber.e(e, "Gagal mengambil daftar warna")
+        Result.failure(e)
+    }
+
+    suspend fun listMasterKain(): Result<List<MasterKain>> = try {
+        val snap = firestore.collection("master_kain").orderBy("nama_kain").get().await()
+        val list = snap.documents.map { doc ->
+            MasterKain(
+                id = doc.id,
+                nama_kain = doc.getString("nama_kain") ?: "",
+                nama_lower = doc.getString("nama_lower")
+            )
+        }.filter { it.nama_kain.isNotBlank() }
+        Result.success(list)
+    } catch (e: Exception) {
+        Timber.e(e, "Gagal mengambil daftar master kain")
         Result.failure(e)
     }
 
@@ -55,12 +82,29 @@ class MasterDataRepository {
                     kode_hex = w["kode_hex"] as? String ?: ""
                 )
             }
+            @Suppress("UNCHECKED_CAST")
+            val kebutuhanYardRaw = (data["kebutuhan_yard_per_pcs"] as? Map<String, Any?>) ?: emptyMap()
+            val kebutuhanYard = kebutuhanYardRaw.mapNotNull { (ukuranKey, value) ->
+                val number = when (value) {
+                    is Double -> value
+                    is Long -> value.toDouble()
+                    is Int -> value.toDouble()
+                    is Number -> value.toDouble()
+                    is String -> value.toDoubleOrNull()
+                    else -> null
+                }
+                if (number != null && number > 0.0) ukuranKey to number else null
+            }.toMap()
             ModelBaju(
                 id = doc.id,
                 nama_model = data["nama_model"] as? String ?: "",
                 deskripsi = data["deskripsi"] as? String,
                 ukuran_tersedia = ukuran,
                 warna_tersedia = warnas,
+                kebutuhan_yard_per_pcs = kebutuhanYard,
+                tarif_cutting = data.numberOrNull("tarif_cutting"),
+                tarif_jahit = data.numberOrNull("tarif_jahit"),
+                tarif_steam = data.numberOrNull("tarif_steam"),
                 aktif = data["aktif"] as? Boolean ?: true
             )
         }

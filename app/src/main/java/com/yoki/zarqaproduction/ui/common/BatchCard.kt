@@ -35,7 +35,8 @@ fun BatchCard(
     onPrimaryAction: () -> Unit,
     primaryLabel: String,
     focusLabel: String = "Yang dikerjakan",
-    helperText: String? = null
+    helperText: String? = null,
+    actionEnabled: Boolean = true
 ) {
     val totalAwal = batch.total_pcs.coerceAtLeast(0)
     val pcsSaatIni = (batch.pcs_saat_ini ?: batch.total_pcs).coerceAtLeast(0)
@@ -166,7 +167,8 @@ fun BatchCard(
 
             Button(
                 modifier = Modifier.fillMaxWidth(),
-                onClick = onPrimaryAction
+                onClick = onPrimaryAction,
+                enabled = actionEnabled
             ) {
                 Text(text = primaryLabel)
             }

@@ -14,6 +14,10 @@ data class ModelBaju(
     val deskripsi: String? = null,
     val ukuran_tersedia: List<String> = emptyList(),
     val warna_tersedia: List<WarnaTersedia> = emptyList(),
+    val kebutuhan_yard_per_pcs: Map<String, Double> = emptyMap(),
+    val tarif_cutting: Double? = null,
+    val tarif_jahit: Double? = null,
+    val tarif_steam: Double? = null,
     val aktif: Boolean = true
 )
 

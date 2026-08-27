@@ -14,6 +14,7 @@ data class BatchProduksi(
     val pcs_saat_ini: Int? = null,
     val kain_digunakan: List<KainDigunakan> = emptyList(),
     val dari_potongan: Boolean = false,
+    val stok_kain_dipotong: Boolean = false,
     val stok_potongan_synced: Boolean = false,
     val sumber_cutting: List<SumberCutting> = emptyList(),
     val sumber_batch_id: String? = null,
@@ -57,8 +58,15 @@ data class PenugasanWorker(
     val nama: String = ""
 )
 
+data class MasterKain(
+    val id: String = "",
+    val nama_kain: String = "",
+    val nama_lower: String? = null
+)
+
 data class StokKain(
     val id: String = "",
+    val master_kain_id: String? = null,
     val nama_kain: String = "",
     val warna_id: String? = null,
     val nama_warna: String? = null,

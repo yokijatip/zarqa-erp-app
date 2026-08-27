@@ -77,6 +77,7 @@ fun SteamScreen(
     val batches by viewModel.batches.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val processingBatchIds by viewModel.processingBatchIds.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -185,6 +186,7 @@ fun SteamScreen(
                     items(batches, key = { it.id }) { batch ->
                         val isAntri = batch.status == "JAHIT_DONE"
                         val isDone = batch.status == "STEAM_DONE"
+                        val isProcessing = batch.id in processingBatchIds
                         BatchCard(
                             batch = batch,
                             primaryLabel = when {
@@ -203,6 +205,7 @@ fun SteamScreen(
                                 else -> "Input hasil steam dan reject jika ada."
                             },
                             onPrimaryAction = {
+                                if (isProcessing) return@BatchCard
                                 if (isAntri) {
                                     batchToStart = batch
                                 } else {
@@ -210,7 +213,8 @@ fun SteamScreen(
                                     batchToFinish = batch
                                     scope.launch { bottomSheetState.show() }
                                 }
-                            }
+                            },
+                            actionEnabled = !isProcessing
                         )
                     }
                 }
@@ -224,7 +228,7 @@ fun SteamScreen(
             title = { Text("Mulai Steam") },
             text = { Text("Mulai proses steam untuk ${batch.nama_model}?") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = batch.id !in processingBatchIds, onClick = {
                     batchToStart = null
                     viewModel.startSteam(batch.id, userProfile.uid, userProfile.name) { success ->
                         scope.launch {
@@ -365,7 +369,7 @@ fun SteamScreen(
                     if (isSteamDone) {
                         // Selesaikan batch → COMPLETED + tambah stok_barang_jadi
                         androidx.compose.material3.Button(
-                            enabled = !needsSync && totalBerhasil > 0,
+                            enabled = !needsSync && batch.id !in processingBatchIds && totalBerhasil > 0,
                             onClick = {
                                 val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
                                     val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
@@ -393,7 +397,7 @@ fun SteamScreen(
                     } else {
                         // Setor steam → STEAM_DONE
                         androidx.compose.material3.Button(
-                            enabled = !needsSync && !isOverflow && totalSetor > 0,
+                            enabled = !needsSync && batch.id !in processingBatchIds && !isOverflow && totalSetor > 0,
                             onClick = {
                                 val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
                                     val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs

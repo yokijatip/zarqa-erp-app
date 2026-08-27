@@ -75,6 +75,7 @@ fun CuttingScreen(
     val batches by viewModel.batches.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val processingBatchIds by viewModel.processingBatchIds.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -186,6 +187,7 @@ fun CuttingScreen(
                     }
                     items(batches, key = { it.id }) { batch ->
                         val isPending = batch.status == "PENDING_CUTTING"
+                        val isProcessing = batch.id in processingBatchIds
                         BatchCard(
                             batch = batch,
                             primaryLabel = if (isPending) "Mulai Cutting" else "Selesai & Input",
@@ -196,6 +198,7 @@ fun CuttingScreen(
                                 "Input hasil aktual per ukuran saat cutting selesai."
                             },
                             onPrimaryAction = {
+                                if (isProcessing) return@BatchCard
                                 if (isPending) {
                                     batchToStart = batch
                                 } else {
@@ -204,7 +207,8 @@ fun CuttingScreen(
                                     batchToFinish = batch
                                     scope.launch { bottomSheetState.show() }
                                 }
-                            }
+                            },
+                            actionEnabled = !isProcessing
                         )
                     }
                 }
@@ -219,7 +223,7 @@ fun CuttingScreen(
             title = { Text("Mulai Cutting") },
             text = { Text("Mulai proses cutting untuk ${batch.nama_model}?") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = batch.id !in processingBatchIds, onClick = {
                     batchToStart = null
                     viewModel.startCutting(
                         batchId  = batch.id,
@@ -341,7 +345,7 @@ fun CuttingScreen(
 
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    androidx.compose.material3.Button(enabled = !needsSync, onClick = {
+                    androidx.compose.material3.Button(enabled = !needsSync && batch.id !in processingBatchIds, onClick = {
                         val hasilCutting = batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
                         val detailKeJahit = batch.detail_ukuran.mapNotNull { d ->
                             val qty = keJahitPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
