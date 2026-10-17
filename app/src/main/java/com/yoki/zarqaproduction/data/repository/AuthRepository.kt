@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.model.normalizeUserRole
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 
@@ -31,7 +32,9 @@ class AuthRepository {
     suspend fun getUserProfile(uid: String): UserProfile {
         return try {
             val doc = firestore.collection("users").document(uid).get().await()
-            doc.toObject(UserProfile::class.java)?.copy(uid = uid) ?: UserProfile(uid = uid)
+            doc.toObject(UserProfile::class.java)
+                ?.copy(uid = uid, role = normalizeUserRole(doc.getString("role") ?: ""))
+                ?: UserProfile(uid = uid)
         } catch (e: Exception) {
             Timber.e(e, "Gagal ambil profil user")
             UserProfile(uid = uid)

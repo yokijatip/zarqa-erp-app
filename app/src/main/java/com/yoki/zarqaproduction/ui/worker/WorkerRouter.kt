@@ -35,6 +35,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.yoki.zarqaproduction.BuildConfig
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.model.normalizeUserRole
 import com.yoki.zarqaproduction.ui.worker.admin.AdminScreen
 import com.yoki.zarqaproduction.ui.worker.cutting.CuttingScreen
 import com.yoki.zarqaproduction.ui.worker.hasilkerja.HasilKerjaScreen
@@ -74,6 +75,10 @@ fun WorkerRouter(
         return
     }
 
+    val normalizedProfile = remember(userProfile) {
+        userProfile.copy(role = normalizeUserRole(userProfile.role))
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
@@ -86,57 +91,36 @@ fun WorkerRouter(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            when (userProfile.role) {
+            when (normalizedProfile.role) {
                 "kepala_cutting" -> CuttingScreen(
-                    userProfile = userProfile,
+                    userProfile = normalizedProfile,
                     unreadCount = unreadCount,
                     onOpenNotifications = { showNotifications = true },
                     onOpenHasilKerja    = { showHasilKerja = true },
                 )
                 "kepala_jahit" -> JahitScreen(
-                    userProfile = userProfile,
+                    userProfile = normalizedProfile,
                     unreadCount = unreadCount,
                     onOpenNotifications = { showNotifications = true },
                     onOpenHasilKerja    = { showHasilKerja = true },
                 )
                 "kepala_steam" -> SteamScreen(
-                    userProfile = userProfile,
+                    userProfile = normalizedProfile,
                     unreadCount = unreadCount,
                     onOpenNotifications = { showNotifications = true },
                     onOpenHasilKerja    = { showHasilKerja = true },
                 )
-                "admin_gudang" -> AdminScreen(
-                    userProfile = userProfile,
+                "admin_gudang", "owner", "developer" -> AdminScreen(
+                    userProfile = normalizedProfile,
                     unreadCount = unreadCount,
                     onOpenNotifications = { showNotifications = true },
                 )
-                else -> UnauthorizedScreen()
-            }
-        }
-    }
-}
-
-@Composable
-private fun UnauthorizedScreen() {
-    val context = LocalContext.current
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = "Akses tidak tersedia",
-                style = MaterialTheme.typography.titleLarge
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Role Anda tidak memiliki akses ke aplikasi ini.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = {
-                Firebase.auth.signOut()
-                (context as? WorkerActivity)?.finish()
-            }) {
-                Text("Keluar")
+                else -> RoleHomeScreen(
+                    userProfile = normalizedProfile,
+                    unreadCount = unreadCount,
+                    onOpenNotifications = { showNotifications = true },
+                    onOpenHasilKerja = { showHasilKerja = true },
+                )
             }
         }
     }

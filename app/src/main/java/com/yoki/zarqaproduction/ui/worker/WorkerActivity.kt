@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.firebase.messaging.FirebaseMessaging
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.model.normalizeUserRole
 import com.yoki.zarqaproduction.data.repository.AuthRepository
 import com.yoki.zarqaproduction.ui.theme.ZarqaProductionTheme
 import com.yoki.zarqaproduction.util.AppAnalytics
@@ -34,7 +35,7 @@ class WorkerActivity : ComponentActivity() {
         val userProfile = UserProfile(
             uid  = intent.getStringExtra("USER_UID")  ?: "",
             name = intent.getStringExtra("USER_NAME") ?: "",
-            role = intent.getStringExtra("USER_ROLE") ?: ""
+            role = normalizeUserRole(intent.getStringExtra("USER_ROLE") ?: "")
         )
         AppAnalytics.logLoginSuccess(role = userProfile.role, uid = userProfile.uid)
 
