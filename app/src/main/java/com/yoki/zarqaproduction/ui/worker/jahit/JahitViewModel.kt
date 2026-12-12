@@ -139,12 +139,14 @@ class JahitViewModel(application: Application) : AndroidViewModel(application) {
         detailBerhasil: List<DetailUkuran>,
         detailReject: List<DetailUkuran>,
         catatan: String?,
+        pcsBerhasil: Int? = null,
+        pcsReject: Int? = null,
         onResult: (Boolean) -> Unit
     ) {
         if (!markProcessing(batchId)) return
         viewModelScope.launch {
             try {
-                repository.submitJahitFinal(batchId, uid, nama, detailBerhasil, detailReject, catatan)
+                repository.submitJahitFinal(batchId, uid, nama, detailBerhasil, detailReject, catatan, pcsBerhasil, pcsReject)
                     .onSuccess { onResult(true) }
                     .onFailure { Timber.e(it, "Gagal selesai jahit"); onResult(false) }
             } finally {

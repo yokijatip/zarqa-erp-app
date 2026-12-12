@@ -1,12 +1,15 @@
 package com.yoki.zarqaproduction.data.repository
 
+import com.google.firebase.firestore.Source
+import com.yoki.zarqaproduction.data.LiveCache
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
-import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.RejectAttribusi
+import com.yoki.zarqaproduction.data.model.canonicalUkuran
+import com.yoki.zarqaproduction.data.model.ukuranOrderIndex
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 import java.util.Date
@@ -42,17 +45,15 @@ class HasilKerjaRepository {
             val endMs   = sampai.time + 86_399_999L // akhir hari sampai
 
             // Query 1: Dokumen yang di-update oleh user ini
-            val snapUpdated = firestore.collectionGroup("riwayat_proses")
-                .whereEqualTo("updated_by_uid", uid)
-                .get()
-                .await()
+            val snapUpdated = LiveCache.get(
+                firestore.collectionGroup("riwayat_proses").whereEqualTo("updated_by_uid", uid)
+            )
 
             // Query 2: Dokumen di mana reject di-attribusikan ke user ini (misal cacat jahit ditemukan saat steam)
             val snapAttributed = try {
-                firestore.collectionGroup("riwayat_proses")
-                    .whereEqualTo("reject_attribusi.uid", uid)
-                    .get()
-                    .await()
+                LiveCache.get(
+                    firestore.collectionGroup("riwayat_proses").whereEqualTo("reject_attribusi.uid", uid)
+                )
             } catch (e: Exception) {
                 Timber.w(e, "Gagal query reject_attribusi.uid, fallback ke empty")
                 null
@@ -76,35 +77,24 @@ class HasilKerjaRepository {
                 .distinct()
 
             // Fetch batch docs untuk nama model
-            val batchMap: Map<String, BatchProduksi> = if (batchIds.isNotEmpty()) {
-                batchIds.chunked(10).flatMap { chunk ->
-                    firestore.collection("batch_produksi")
-                        .whereIn(FieldPath.documentId(), chunk)
-                        .get()
-                        .await()
-                        .documents
-                        .mapNotNull { doc ->
-                            doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id)
-                        }
-                }.associateBy { it.id }
-            } else emptyMap()
+            val batchMap: Map<String, BatchProduksi> = batchIds.mapNotNull { id ->
+                val ref = firestore.collection("batch_produksi").document(id)
+                val doc = runCatching { ref.get(Source.CACHE).await() }.getOrNull()?.takeIf { it.exists() }
+                    ?: ref.get().await()
+                doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id)
+            }.associateBy { it.id }
 
             val modelIds = batchMap.values.map { it.model_id }.filter { it.isNotBlank() }.distinct()
             val tarifMap: Map<String, Triple<Double, Double, Double>> = if (modelIds.isNotEmpty()) {
-                modelIds.chunked(10).flatMap { chunk ->
-                    firestore.collection("model_baju")
-                        .whereIn(FieldPath.documentId(), chunk)
-                        .get()
-                        .await()
-                        .documents
-                        .map { doc ->
-                            doc.id to Triple(
-                                doc.numberOrZero("tarif_cutting"),
-                                doc.numberOrZero("tarif_jahit"),
-                                doc.numberOrZero("tarif_steam")
-                            )
-                        }
-                }.toMap()
+                LiveCache.get(firestore.collection("model_baju")).documents
+                    .filter { it.id in modelIds }
+                    .associate { doc ->
+                        doc.id to Triple(
+                            doc.numberOrZero("tarif_cutting"),
+                            doc.numberOrZero("tarif_jahit"),
+                            doc.numberOrZero("tarif_steam")
+                        )
+                    }
             } else emptyMap()
 
             val entries = filteredDocs.mapNotNull { doc ->
@@ -180,9 +170,44 @@ class HasilKerjaRepository {
                     timestamp       = doc.getTimestamp("timestamp"),
                     rejectAttribusi = attribusi
                 )
-            }.sortedByDescending { it.timestamp?.seconds }
+            }
 
-            Result.success(entries)
+            // Steam mandiri tetap masuk ke riwayat lengkap walau daftar kerja aktif sudah dibayar.
+            val standaloneSteamEntries = LiveCache.get(
+                firestore.collection("pekerjaan_steam").whereEqualTo("uid", uid)
+            )
+                .documents
+                .mapNotNull { doc ->
+                    val timestamp = doc.getTimestamp("timestamp", com.google.firebase.firestore.DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        ?: return@mapNotNull null
+                    if (timestamp.toDate().time !in startMs..endMs) return@mapNotNull null
+                    val pcs = doc.numberOrZero("pcs").toInt()
+                    if (pcs <= 0) return@mapNotNull null
+                    val ukuran = canonicalUkuran(doc.getString("ukuran") ?: "All Size")
+                    HasilKerjaEntry(
+                        batchId         = "steam_manual_${doc.id}",
+                        namaModel       = doc.getString("nama_model") ?: "Model tidak bernama",
+                        namaWarna       = doc.getString("nama_warna"),
+                        kodeHexWarna    = doc.getString("kode_hex_warna"),
+                        kodeHexList     = null,
+                        statusDari      = "STEAM_MANUAL",
+                        statusKe        = "STEAM_MANUAL",
+                        pcsBerhasil     = pcs,
+                        pcsReject       = 0,
+                        detailUkuran    = listOf(DetailUkuran(ukuran = ukuran, jumlah_pcs = pcs)),
+                        detailReject    = emptyList(),
+                        tarifPerPcs     = doc.numberOrZero("tarif_steam_snapshot"),
+                        namaCutting     = null,
+                        namaJahit       = null,
+                        namaSteam       = doc.getString("nama"),
+                        timestamp       = timestamp,
+                        rejectAttribusi = null
+                    )
+                }
+
+            (entries + standaloneSteamEntries)
+                .sortedByDescending { it.timestamp?.seconds }
+                .let { allEntries -> Result.success(allEntries) }
         } catch (e: Exception) {
             android.util.Log.e("HasilKerja", "ERROR: ${e.javaClass.simpleName}: ${e.message}", e)
             Result.failure(e)
@@ -201,8 +226,10 @@ class HasilKerjaRepository {
                 is Number -> value.toInt()
                 else -> 0
             }
-            if (jumlah <= 0) null else DetailUkuran(ukuran = ukuran, jumlah_pcs = jumlah)
-        }
+            if (jumlah <= 0) null else DetailUkuran(ukuran = canonicalUkuran(ukuran), jumlah_pcs = jumlah)
+        }.groupBy { it.ukuran }
+            .map { (ukuran, values) -> DetailUkuran(ukuran, values.sumOf { it.jumlah_pcs }) }
+            .sortedBy { ukuranOrderIndex(it.ukuran) }
     }
 
     private fun com.google.firebase.firestore.DocumentSnapshot.numberOrZero(field: String): Double {

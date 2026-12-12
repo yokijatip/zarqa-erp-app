@@ -2,8 +2,10 @@ package com.yoki.zarqaproduction.ui.worker.steam
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.yoki.zarqaproduction.data.model.ModelBaju
 import com.yoki.zarqaproduction.data.model.PekerjaanSteam
+import com.yoki.zarqaproduction.data.model.SteamDashboard
+import com.yoki.zarqaproduction.data.model.SteamProduct
+import com.yoki.zarqaproduction.data.model.WarnaTersedia
 import com.yoki.zarqaproduction.data.repository.MasterDataRepository
 import com.yoki.zarqaproduction.data.repository.PekerjaanSteamRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,11 +19,14 @@ class SteamViewModel : ViewModel() {
     private val steamRepository = PekerjaanSteamRepository()
     private var currentUid = ""
 
-    private val _models = MutableStateFlow<List<ModelBaju>>(emptyList())
-    val models: StateFlow<List<ModelBaju>> = _models
+    private val _products = MutableStateFlow<List<SteamProduct>>(emptyList())
+    val products: StateFlow<List<SteamProduct>> = _products
 
     private val _jobs = MutableStateFlow<List<PekerjaanSteam>>(emptyList())
     val jobs: StateFlow<List<PekerjaanSteam>> = _jobs
+
+    private val _dashboard = MutableStateFlow(SteamDashboard())
+    val dashboard: StateFlow<SteamDashboard> = _dashboard
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading
@@ -33,7 +38,7 @@ class SteamViewModel : ViewModel() {
     val error: StateFlow<String?> = _error
 
     fun initialize(uid: String) {
-        if (currentUid == uid && _models.value.isNotEmpty()) return
+        if (currentUid == uid && _products.value.isNotEmpty()) return
         currentUid = uid
         load()
     }
@@ -43,57 +48,71 @@ class SteamViewModel : ViewModel() {
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
-            val modelResult = masterRepository.listModelBaju(aktifOnly = true)
-            val jobResult = steamRepository.listByUser(currentUid)
-            modelResult.onSuccess { _models.value = it }
-            jobResult.onSuccess { _jobs.value = it }
-            val failure = modelResult.exceptionOrNull() ?: jobResult.exceptionOrNull()
-            if (failure != null) _error.value = failure.message ?: "Gagal memuat pekerjaan Steam."
+            val bajuResult = masterRepository.listModelBaju(aktifOnly = true)
+            val hijabResult = masterRepository.listModelHijab(aktifOnly = true)
+            val jobResult = steamRepository.dashboardByUser(currentUid)
+            val baju = bajuResult.getOrNull().orEmpty().map {
+                SteamProduct(it.id, it.nama_model, false, it.warna_tersedia, it.ukuran_tersedia.ifEmpty { listOf("All Size") }, it.tarif_steam)
+            }
+            val hijab = hijabResult.getOrNull().orEmpty().map {
+                SteamProduct(it.id, it.nama_hijab, true, it.warna_tersedia, emptyList(), it.tarif_steam)
+            }
+            if (bajuResult.isSuccess || hijabResult.isSuccess) _products.value = baju + hijab
+            jobResult.onSuccess {
+                _dashboard.value = it
+                _jobs.value = it.unpaidJobs
+            }
+            val failure = bajuResult.exceptionOrNull() ?: hijabResult.exceptionOrNull() ?: jobResult.exceptionOrNull()
+            if (failure != null) _error.value = "Gagal memuat data. Periksa koneksi lalu muat ulang."
             _isLoading.value = false
         }
     }
 
-    fun save(
-        model: ModelBaju,
-        warnaId: String?,
-        warnaName: String?,
-        warnaHex: String?,
-        ukuran: String,
-        pcsText: String,
-        catatan: String,
-        nama: String,
-        onResult: (Boolean) -> Unit
-    ) {
-        val pcs = pcsText.trim().toIntOrNull() ?: 0
-        if (pcs <= 0) {
-            _error.value = "Jumlah pcs harus lebih dari 0."
-            onResult(false)
-            return
-        }
-        if (currentUid.isBlank()) return
-
+    /** Simpan catatan baru, atau ubah [editing] bila diisi. */
+    fun save(input: SteamInput, nama: String, editing: PekerjaanSteam? = null, onResult: (Boolean) -> Unit) {
+        if (currentUid.isBlank() || _isSaving.value) return
+        _isSaving.value = true
         viewModelScope.launch {
-            _isSaving.value = true
             _error.value = null
-            val result = steamRepository.add(
-                modelId = model.id,
-                modelName = model.nama_model,
-                warnaId = warnaId,
-                warnaName = warnaName,
-                warnaHex = warnaHex,
-                ukuran = ukuran,
-                pcs = pcs,
-                tarifSteam = model.tarif_steam,
-                catatan = catatan,
-                uid = currentUid,
-                nama = nama
-            )
+            val product = input.product
+            val result = if (editing == null) {
+                steamRepository.add(
+                    isHijab = product.isHijab,
+                    modelId = product.id,
+                    modelName = product.nama,
+                    warnaId = input.warna?.warna_id,
+                    warnaName = input.warna?.nama_warna,
+                    warnaHex = input.warna?.kode_hex,
+                    ukuran = input.ukuran,
+                    pcs = input.pcs,
+                    tarifSteam = product.tarifSteam,
+                    catatan = input.catatan,
+                    uid = currentUid,
+                    nama = nama
+                )
+            } else {
+                // Model tidak diganti: tarif saat pekerjaan dicatat tetap dipakai.
+                val tarif = if (product.id == editing.model_id) editing.tarif_steam_snapshot ?: product.tarifSteam else product.tarifSteam
+                steamRepository.update(
+                    jobId = editing.id,
+                    isHijab = product.isHijab,
+                    modelId = product.id,
+                    modelName = product.nama,
+                    warnaId = input.warna?.warna_id,
+                    warnaName = input.warna?.nama_warna,
+                    warnaHex = input.warna?.kode_hex,
+                    ukuran = input.ukuran,
+                    pcs = input.pcs,
+                    tarifSteam = tarif,
+                    catatan = input.catatan
+                )
+            }
             result.onSuccess {
                 load()
                 onResult(true)
             }.onFailure {
                 Timber.e(it, "Gagal menyimpan pekerjaan Steam")
-                _error.value = it.message ?: "Gagal menyimpan pekerjaan Steam."
+                _error.value = "Gagal menyimpan. Periksa koneksi lalu coba lagi."
                 onResult(false)
             }
             _isSaving.value = false
@@ -104,3 +123,11 @@ class SteamViewModel : ViewModel() {
         _error.value = null
     }
 }
+
+data class SteamInput(
+    val product: SteamProduct,
+    val warna: WarnaTersedia?,
+    val ukuran: String,
+    val pcs: Int,
+    val catatan: String
+)

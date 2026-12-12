@@ -1,6 +1,7 @@
 package com.yoki.zarqaproduction.data.model
 
 enum class StatusBatch(val label: String) {
+    PENDING_KAIN("Menunggu Kain"),
     PENDING_CUTTING("Menunggu Cutting"),
     CUTTING_IN_PROGRESS("Sedang Cutting"),
     CUTTING_DONE("Cutting Selesai"),

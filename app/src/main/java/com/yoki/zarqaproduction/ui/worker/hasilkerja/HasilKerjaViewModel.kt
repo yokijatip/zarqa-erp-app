@@ -73,7 +73,7 @@ class HasilKerjaViewModel : ViewModel() {
         val zone  = ZoneId.systemDefault()
         return when (_period.value) {
             PeriodFilter.HARI_INI   -> today to today
-            PeriodFilter.MINGGU_INI -> today.minusDays(today.dayOfWeek.value.toLong() - 1) to today
+            PeriodFilter.MINGGU_INI -> today.minusDays((today.dayOfWeek.value % 7).toLong()) to today
             PeriodFilter.BULAN_INI  -> today.withDayOfMonth(1) to today
             PeriodFilter.CUSTOM -> {
                 val d = _customDari.value ?: return null

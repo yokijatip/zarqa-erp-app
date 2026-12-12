@@ -1,6 +1,7 @@
 package com.yoki.zarqaproduction.data.repository
 
 
+import com.yoki.zarqaproduction.data.LiveCache
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -31,7 +32,7 @@ class AuthRepository {
 
     suspend fun getUserProfile(uid: String): UserProfile {
         return try {
-            val doc = firestore.collection("users").document(uid).get().await()
+            val doc = LiveCache.get(firestore.collection("users").document(uid))
             doc.toObject(UserProfile::class.java)
                 ?.copy(uid = uid, role = normalizeUserRole(doc.getString("role") ?: ""))
                 ?: UserProfile(uid = uid)

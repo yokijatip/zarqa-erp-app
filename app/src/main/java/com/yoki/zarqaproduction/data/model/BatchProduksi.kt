@@ -4,12 +4,18 @@ import com.google.firebase.Timestamp
 
 data class BatchProduksi(
     val id: String = "",
+    val jenis_produk: String = "baju",
     val model_id: String = "",
+    val model_hijab_id: String? = null,
+    val stok_hijab_id: String? = null,
     val nama_model: String = "",
+    val warna_id: String? = null,
     val nama_warna: String? = null,
     val kode_hex_warna: String? = null,
     val kode_hex_list: String? = null,
     val detail_ukuran: List<DetailUkuran> = emptyList(),
+    val jumlah_target: Int? = null,
+    val harga_produksi_per_pcs: Double? = null,
     val total_pcs: Int = 0,
     val pcs_saat_ini: Int? = null,
     val kain_digunakan: List<KainDigunakan> = emptyList(),
@@ -112,7 +118,9 @@ data class RejectItem(
     val attribusi_penyebab: RejectAttribusi? = null,
     val dicatat_oleh_uid: String = "",
     val dicatat_oleh_nama: String = "",
-    val catatan: String? = null
+    val catatan: String? = null,
+    val createdAt: Timestamp? = null,
+    val updatedAt: Timestamp? = null
 )
 
 /**
@@ -123,4 +131,14 @@ data class RejectAttribusi(
     val divisi: String = "",
     val uid: String = "",
     val nama: String = ""
+)
+
+data class RiwayatResolusiReject(
+    val id: String = "",
+    val aksi: String = "",
+    val jumlah: Int = 0,
+    val catatan: String? = null,
+    val dicatat_oleh_uid: String = "",
+    val dicatat_oleh_nama: String = "",
+    val timestamp: Timestamp? = null
 )

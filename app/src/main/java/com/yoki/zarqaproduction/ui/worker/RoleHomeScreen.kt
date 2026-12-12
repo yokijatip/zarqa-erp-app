@@ -1,5 +1,8 @@
 package com.yoki.zarqaproduction.ui.worker
 
+import androidx.compose.foundation.layout.heightIn
+import com.yoki.zarqaproduction.ui.common.ZqCard
+import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,64 +47,29 @@ fun RoleHomeScreen(
     onOpenNotifications: () -> Unit = {},
     onOpenHasilKerja: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val roleLabel = userRoleLabel(userProfile.role)
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Zarqa ERP")
-                        Text(userProfile.name, style = MaterialTheme.typography.labelSmall)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-                actions = {
-                    IconButton(onClick = onOpenNotifications) {
-                        BadgedBox(badge = { if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) } }) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
-                        }
-                    }
-                    IconButton(onClick = {
-                        Firebase.auth.signOut()
-                        (context as? WorkerActivity)?.finish()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout")
-                    }
-                }
-            )
+            WorkerTopBar("Zarqa", userProfile.name, unreadCount, onOpenNotifications)
         }
     ) { innerPadding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(innerPadding).padding(20.dp),
             verticalArrangement = Arrangement.Top
         ) {
-            Text("Selamat datang", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text(roleLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Spacer(Modifier.height(20.dp))
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            ZqCard {
                 Column(Modifier.padding(16.dp)) {
-                    Text("Akun aktif", fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    Text("Anda masuk sesuai role $roleLabel.", style = MaterialTheme.typography.bodyMedium)
+                    Text(userProfile.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(roleLabel, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Spacer(Modifier.height(16.dp))
-            OutlinedButton(onClick = onOpenHasilKerja, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onOpenHasilKerja, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 Icon(Icons.Outlined.History, contentDescription = null)
                 Spacer(Modifier.padding(horizontal = 4.dp))
                 Text("Lihat riwayat pekerjaan")
             }
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = {
-                    Firebase.auth.signOut()
-                    (context as? WorkerActivity)?.finish()
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Keluar") }
         }
     }
 }

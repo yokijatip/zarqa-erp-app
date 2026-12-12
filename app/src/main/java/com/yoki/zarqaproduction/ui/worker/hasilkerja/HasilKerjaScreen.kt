@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.worker.hasilkerja
 
+import com.yoki.zarqaproduction.ui.common.ZqCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -51,7 +52,7 @@ fun HasilKerjaScreen(
     val totalReject   = entries.sumOf { it.pcsReject }
     val totalBatch    = entries.map { it.batchId }.distinct().size
     val stageSummaries = remember(entries) {
-        listOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE").map { status ->
+        listOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE", "STEAM_MANUAL").map { status ->
             val stageEntries = entries.filter { it.statusKe == status }
             WorkStageSummary(
                 label = statusLabel("", status),
@@ -138,10 +139,7 @@ fun HasilKerjaScreen(
                         CircularProgressIndicator()
                     }
                 } else if (error != null) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                    ) {
+                    ZqCard(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.errorContainer) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Gagal memuat data", fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onErrorContainer)
@@ -218,13 +216,7 @@ private fun StatCard(
     modifier: Modifier = Modifier,
     highlight: Boolean = false
 ) {
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(
-            containerColor = if (highlight) MaterialTheme.colorScheme.errorContainer
-                             else MaterialTheme.colorScheme.surfaceVariant
-        )
-    ) {
+    ZqCard(modifier = modifier) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(title, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, fontSize = 22.sp, fontWeight = FontWeight.Bold,
@@ -244,12 +236,7 @@ private data class WorkStageSummary(
 
 @Composable
 private fun WorkStageSummaryTable(items: List<WorkStageSummary>) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
+    ZqCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 "Ringkasan hasil kerja",
@@ -307,12 +294,7 @@ private fun HasilKerjaEntryCard(entry: HasilKerjaEntry) {
     val ukuranBerhasil = entry.detailUkuran.filter { it.jumlah_pcs > 0 }
     val ukuranReject = entry.detailReject.filter { it.jumlah_pcs > 0 }
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
+    ZqCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -481,6 +463,7 @@ private fun statusLabel(dari: String, ke: String): String = when {
     ke == "CUTTING_DONE"      -> "Cutting Selesai"
     ke == "JAHIT_DONE"        -> "Jahit Selesai"
     ke == "STEAM_DONE"        -> "Steam Selesai"
+    ke == "STEAM_MANUAL"      -> "Steam Mandiri"
     ke == "CUTTING_IN_PROGRESS" -> "Mulai Cutting"
     ke == "JAHIT_IN_PROGRESS"   -> "Mulai Jahit"
     ke == "STEAM_IN_PROGRESS"   -> "Mulai Steam"

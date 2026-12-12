@@ -1,5 +1,8 @@
 package com.yoki.zarqaproduction.ui.common
 
+import com.yoki.zarqaproduction.ui.theme.zqIndigoCard
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -11,10 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,35 +39,14 @@ fun BatchCard(
 ) {
     val totalAwal = batch.total_pcs.coerceAtLeast(0)
     val pcsSaatIni = (batch.pcs_saat_ini ?: batch.total_pcs).coerceAtLeast(0)
-    val progress = if (totalAwal > 0) (pcsSaatIni.toFloat() / totalAwal.toFloat()).coerceIn(0f, 1f) else 0f
-    val needsSync = batch.pcs_saat_ini == null
-    val sizeText = batch.detail_ukuran
-        .filter { it.jumlah_pcs > 0 }
-        .joinToString("  ") { "${it.ukuran} ${it.jumlah_pcs}" }
-        .ifBlank { "-" }
+    val isHijab = batch.jenis_produk == "hijab"
+    val redup = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.Top
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = batch.nama_model,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+    ZqCard {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(batch.nama_model, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     WarnaChip(
                         namaWarna = batch.nama_warna,
                         kodeHexWarna = batch.kode_hex_warna,
@@ -78,104 +56,59 @@ fun BatchCard(
                 StatusChip(status = batch.status)
             }
 
-            if (needsSync) {
+            Column {
+                Text("$pcsSaatIni pcs", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "Data belum sinkron, tarik refresh sebelum input hasil.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.error
+                    listOfNotNull(
+                        focusLabel,
+                        "dari $totalAwal pcs".takeIf { pcsSaatIni != totalAwal },
+                        "Hijab".takeIf { isHijab },
+                        batchAgeLabel(batch)
+                    ).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = redup
                 )
             }
 
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            if (!isHijab) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = focusLabel,
-                            fontSize = 12.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "$pcsSaatIni pcs",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Text(
-                        text = "Ukuran: $sizeText",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                batch.detail_ukuran
-                    .filter { it.jumlah_pcs > 0 }
-                    .take(8)
-                    .forEach { detail ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(999.dp)
-                        ) {
+                    batch.detail_ukuran.filter { it.jumlah_pcs > 0 }.forEach { detail ->
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(999.dp)) {
                             Text(
-                                text = "${detail.ukuran} x${detail.jumlah_pcs}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                "${detail.ukuran} x ${detail.jumlah_pcs}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = redup,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                             )
                         }
                     }
+                }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                InfoMetric(label = "Total batch", value = "$totalAwal pcs")
-                InfoMetric(label = "Ukuran", value = "${batch.detail_ukuran.size}")
-                InfoMetric(label = "Dibuat", value = batchAgeLabel(batch), alignEnd = true)
-            }
-
-            helperText?.takeIf { it.isNotBlank() }?.let {
+            if (batch.pcs_saat_ini == null) {
                 Text(
-                    text = it,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "Data belum sinkron, tarik refresh sebelum input hasil.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
                 )
+            }
+            helperText?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = redup)
             }
 
             Button(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 onClick = onPrimaryAction,
                 enabled = actionEnabled
-            ) {
-                Text(text = primaryLabel)
-            }
+            ) { Text(primaryLabel) }
         }
     }
 }
 
+/** Satu-satunya kartu indigo di layar antrean. */
 @Composable
 fun WorkerQueueSummary(
     title: String,
@@ -183,69 +116,20 @@ fun WorkerQueueSummary(
     activeStatuses: Set<String>
 ) {
     val active = batches.filter { it.status in activeStatuses }
-    val waiting = batches.size - active.size
     val activePcs = active.sumOf { it.pcs_saat_ini ?: it.total_pcs }
     val totalPcs = batches.sumOf { it.pcs_saat_ini ?: it.total_pcs }
+    val soft = Color.White.copy(alpha = 0.75f)
 
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        text = "${batches.size} batch - $totalPcs pcs",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text(
-                    text = "$activePcs pcs aktif",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SummaryPill(label = "Menunggu", value = waiting.toString(), modifier = Modifier.weight(1f))
-                SummaryPill(label = "Diproses", value = active.size.toString(), modifier = Modifier.weight(1f))
-            }
+    Surface(color = zqIndigoCard(), contentColor = Color.White, shape = RoundedCornerShape(12.dp)) {
+        Column(Modifier.fillMaxWidth().padding(20.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = soft)
+            Text("$activePcs pcs dikerjakan", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "${active.size} batch diproses · ${batches.size - active.size} menunggu · total $totalPcs pcs",
+                style = MaterialTheme.typography.bodySmall,
+                color = soft
+            )
         }
-    }
-}
-
-@Composable
-private fun SummaryPill(label: String, value: String, modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(10.dp)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
-@Composable
-private fun InfoMetric(label: String, value: String, alignEnd: Boolean = false) {
-    Column(horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start) {
-        Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

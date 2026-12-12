@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.auth
 
+import com.yoki.zarqaproduction.ui.common.ZqCard
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -98,13 +99,15 @@ fun LoginScreen(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Worker App",
+                text = "Catat hasil kerja dan lihat upah",
                 fontSize = 16.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(48.dp))
+            Spacer(modifier = Modifier.height(32.dp))
 
+            ZqCard {
+            Column(Modifier.padding(20.dp)) {
             // Email
             OutlinedTextField(
                 value = uiState.email,
@@ -196,6 +199,8 @@ fun LoginScreen(
                 } else {
                     Text(text = "Masuk", fontSize = 16.sp)
                 }
+            }
+            }
             }
 
             Spacer(modifier = Modifier.height(48.dp))

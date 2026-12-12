@@ -1,5 +1,8 @@
 package com.yoki.zarqaproduction.ui.worker.jahit
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -97,9 +100,15 @@ fun JahitScreen(
     LaunchedEffect(batchToFinish) {
         berhasilPerUkuran.clear()
         rejectPerUkuran.clear()
-        batchToFinish?.detail_ukuran?.forEach { detail ->
-            berhasilPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
-            rejectPerUkuran[detail.ukuran] = "0"
+        val batch = batchToFinish ?: return@LaunchedEffect
+        if (batch.jenis_produk == "hijab") {
+            berhasilPerUkuran["__total__"] = (batch.pcs_saat_ini ?: batch.total_pcs).toString()
+            rejectPerUkuran["__total__"] = "0"
+        } else {
+            batch.detail_ukuran.forEach { detail ->
+                berhasilPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
+                rejectPerUkuran[detail.ukuran] = "0"
+            }
         }
     }
 
@@ -113,39 +122,7 @@ fun JahitScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Jahit")
-                        Text(
-                            text = userProfile.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                actions = {
-                    IconButton(onClick = onOpenHasilKerja) {
-                        Icon(Icons.Outlined.History, contentDescription = "Hasil Kerja")
-                    }
-                    IconButton(onClick = onOpenNotifications) {
-                        BadgedBox(badge = {
-                            if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
-                        }) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
-                        }
-                    }
-                    IconButton(onClick = {
-                        Firebase.auth.signOut()
-                        (context as? WorkerActivity)?.finish()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout")
-                    }
-                }
-            )
+            WorkerTopBar("Jahit", userProfile.name, unreadCount, onOpenNotifications, onOpenHasilKerja)
         }
     ) { innerPadding ->
 
@@ -244,20 +221,25 @@ fun JahitScreen(
             val batch = batchToFinish!!
             val pcsBatas = batch.pcs_saat_ini ?: batch.total_pcs
             val needsSync = batch.pcs_saat_ini == null
+            val isHijab = batch.jenis_produk == "hijab"
 
-            val totalBerhasil = batch.detail_ukuran.sumOf {
+            val totalBerhasil = if (isHijab) {
+                berhasilPerUkuran["__total__"]?.toIntOrNull() ?: 0
+            } else batch.detail_ukuran.sumOf {
                 berhasilPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs
             }
-            val totalReject = batch.detail_ukuran.sumOf {
+            val totalReject = if (isHijab) {
+                rejectPerUkuran["__total__"]?.toIntOrNull() ?: 0
+            } else batch.detail_ukuran.sumOf {
                 rejectPerUkuran[it.ukuran]?.toIntOrNull() ?: 0
             }
             val totalSetor = totalBerhasil + totalReject
-            val totalSisaBatch = batch.detail_ukuran.sumOf { it.jumlah_pcs }
+            val totalSisaBatch = if (isHijab) pcsBatas else batch.detail_ukuran.sumOf { it.jumlah_pcs }
             val isPartial = totalSetor in 1 until totalSisaBatch
             val isFinal = totalSetor == totalSisaBatch
             val isOverflow = totalSetor > totalSisaBatch
 
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("Laporan Hasil Jahit", style = MaterialTheme.typography.titleMedium)
                 Text(
                     "${batch.nama_model} · Sisa $pcsBatas pcs",
@@ -311,6 +293,31 @@ fun JahitScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
+                } else if (isHijab) {
+                    Text(
+                        text = "Hasil Hijab (berhasil · reject):",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = berhasilPerUkuran["__total__"] ?: pcsBatas.toString(),
+                            onValueChange = { berhasilPerUkuran["__total__"] = it },
+                            label = { Text("Berhasil") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = rejectPerUkuran["__total__"] ?: "0",
+                            onValueChange = { rejectPerUkuran["__total__"] = it },
+                            label = { Text("Reject") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
 
                 Text(
@@ -351,7 +358,7 @@ fun JahitScreen(
                     }) { Text("Batal") }
                     Spacer(modifier = Modifier.width(8.dp))
 
-                    if (isPartial) {
+                    if (isPartial && !isHijab) {
                         OutlinedButton(
                             enabled = !needsSync && batch.id !in processingBatchIds,
                             onClick = {
@@ -359,11 +366,11 @@ fun JahitScreen(
                                     inputError = "Total setoran melebihi sisa batch"
                                     return@OutlinedButton
                                 }
-                                val detailBerhasil = batch.detail_ukuran.mapNotNull { d ->
+                                val detailBerhasil = if (isHijab) emptyList() else batch.detail_ukuran.mapNotNull { d ->
                                     val qty = berhasilPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
                                     if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                                 }
-                                val detailReject = batch.detail_ukuran.mapNotNull { d ->
+                                val detailReject = if (isHijab) emptyList() else batch.detail_ukuran.mapNotNull { d ->
                                     val qty = rejectPerUkuran[d.ukuran]?.toIntOrNull() ?: 0
                                     if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                                 }
@@ -414,7 +421,9 @@ fun JahitScreen(
                                         nama           = userProfile.name,
                                         detailBerhasil = detailBerhasil,
                                         detailReject   = detailReject,
-                                        catatan        = catatan.ifBlank { null }
+                                        catatan        = catatan.ifBlank { null },
+                                        pcsBerhasil    = totalBerhasil.takeIf { isHijab },
+                                        pcsReject      = totalReject.takeIf { isHijab }
                                     ) { success ->
                                         scope.launch {
                                             snackbarHostState.showSnackbar(

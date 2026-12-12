@@ -1,5 +1,8 @@
 package com.yoki.zarqaproduction.ui.worker.cutting
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,8 +103,12 @@ fun CuttingScreen(
     LaunchedEffect(batchToFinish) {
         keJahitPerUkuran.clear()
         val batch = batchToFinish ?: return@LaunchedEffect
-        batch.detail_ukuran.forEach { detail ->
-            keJahitPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
+        if (batch.jenis_produk == "hijab") {
+            keJahitPerUkuran["__total__"] = (batch.pcs_saat_ini ?: batch.total_pcs).toString()
+        } else {
+            batch.detail_ukuran.forEach { detail ->
+                keJahitPerUkuran[detail.ukuran] = detail.jumlah_pcs.toString()
+            }
         }
     }
 
@@ -116,39 +123,7 @@ fun CuttingScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Cutting")
-                        Text(
-                            text = userProfile.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                actions = {
-                    IconButton(onClick = onOpenHasilKerja) {
-                        Icon(Icons.Outlined.History, contentDescription = "Hasil Kerja")
-                    }
-                    IconButton(onClick = onOpenNotifications) {
-                        BadgedBox(badge = {
-                            if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
-                        }) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
-                        }
-                    }
-                    IconButton(onClick = {
-                        Firebase.auth.signOut()
-                        (context as? WorkerActivity)?.finish()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout")
-                    }
-                }
-            )
+            WorkerTopBar("Cutting", userProfile.name, unreadCount, onOpenNotifications, onOpenHasilKerja)
         }
     ) { innerPadding ->
 
@@ -255,7 +230,8 @@ fun CuttingScreen(
             val batch = batchToFinish!!
             val pcsBatas = batch.pcs_saat_ini ?: batch.total_pcs
             val needsSync = batch.pcs_saat_ini == null
-            Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
+            val isHijab = batch.jenis_produk == "hijab"
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text(
                     text = "Laporan Hasil Cutting",
                     style = MaterialTheme.typography.titleMedium
@@ -301,9 +277,28 @@ fun CuttingScreen(
                         }
                         Spacer(modifier = Modifier.height(8.dp))
                     }
+                } else if (isHijab) {
+                    Text(
+                        text = "Hasil Cutting Hijab",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = keJahitPerUkuran["__total__"] ?: pcsBatas.toString(),
+                        onValueChange = { keJahitPerUkuran["__total__"] = it },
+                        label = { Text("Berhasil (pcs)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
-                val totalHasil = batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
+                val totalHasil = if (isHijab) {
+                    keJahitPerUkuran["__total__"]?.toIntOrNull() ?: 0
+                } else {
+                    batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
+                }
                 val isOverflow = totalHasil < 0 || totalHasil > pcsBatas
                 Text(
                     text = "Hasil Cutting: $totalHasil dari $pcsBatas pcs",
@@ -346,8 +341,12 @@ fun CuttingScreen(
                     Spacer(modifier = Modifier.width(8.dp))
 
                     androidx.compose.material3.Button(enabled = !needsSync && batch.id !in processingBatchIds, onClick = {
-                        val hasilCutting = batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
-                        val detailKeJahit = batch.detail_ukuran.mapNotNull { d ->
+                        val hasilCutting = if (isHijab) {
+                            keJahitPerUkuran["__total__"]?.toIntOrNull() ?: 0
+                        } else {
+                            batch.detail_ukuran.sumOf { keJahitPerUkuran[it.ukuran]?.toIntOrNull() ?: it.jumlah_pcs }
+                        }
+                        val detailKeJahit = if (isHijab) emptyList() else batch.detail_ukuran.mapNotNull { d ->
                             val qty = keJahitPerUkuran[d.ukuran]?.toIntOrNull() ?: d.jumlah_pcs
                             if (qty > 0) DetailUkuran(d.ukuran, qty) else null
                         }

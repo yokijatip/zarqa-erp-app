@@ -5,6 +5,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.StokPotongan
+import com.yoki.zarqaproduction.data.model.canonicalUkuran
+import com.yoki.zarqaproduction.data.model.ukuranAliases
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 
@@ -26,12 +28,16 @@ class StokPotonganRepository {
         detail: List<DetailUkuran>
     ): Result<Unit> {
         return try {
-            for (item in detail) {
+            val normalized = detail
+                .map { it.copy(ukuran = canonicalUkuran(it.ukuran)) }
+                .groupBy { it.ukuran }
+                .map { (ukuran, values) -> DetailUkuran(ukuran, values.sumOf { it.jumlah_pcs }) }
+            for (item in normalized) {
                 if (item.jumlah_pcs <= 0) continue
 
                 val baseQuery = col
                     .whereEqualTo("model_id", modelId)
-                    .whereEqualTo("ukuran", item.ukuran)
+                    .whereIn("ukuran", ukuranAliases(item.ukuran))
                 val snap = (if (namaWarna != null) baseQuery.whereEqualTo("nama_warna", namaWarna) else baseQuery)
                     .get()
                     .await()

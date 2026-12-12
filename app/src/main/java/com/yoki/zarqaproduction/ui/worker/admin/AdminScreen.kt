@@ -1,5 +1,7 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
+import com.yoki.zarqaproduction.ui.common.ZqCard
+import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -37,8 +40,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -86,6 +89,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.yoki.zarqaproduction.data.model.BarangKeluar
 import com.yoki.zarqaproduction.data.model.BatchProduksi
+import com.yoki.zarqaproduction.data.model.KanalPenjualan
+import com.yoki.zarqaproduction.data.model.DEFAULT_KANAL_PENJUALAN
 import com.yoki.zarqaproduction.data.model.DetailKeluar
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.KainDigunakan
@@ -95,8 +100,15 @@ import com.yoki.zarqaproduction.data.model.PenugasanWorker
 import com.yoki.zarqaproduction.data.model.RiwayatStokKain
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
 import com.yoki.zarqaproduction.data.model.StokKain
+import com.yoki.zarqaproduction.data.model.StokHijab
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.data.model.Warna
+import com.yoki.zarqaproduction.data.model.getVarianPenjualan
+import com.yoki.zarqaproduction.data.model.resolveStokHijabIdUntukWarna
+import com.yoki.zarqaproduction.data.model.adminFeeForChannel
+import com.yoki.zarqaproduction.data.model.netSalesValue
+import com.yoki.zarqaproduction.data.model.canonicalUkuran
+import com.yoki.zarqaproduction.data.model.ukuranOrderIndex
 import com.yoki.zarqaproduction.ui.common.EmptyScreen
 import com.yoki.zarqaproduction.ui.common.StatusChip
 import com.yoki.zarqaproduction.ui.common.WarnaChip
@@ -115,14 +127,18 @@ fun AdminScreen(
 ) {
     val stokList by viewModel.stokList.collectAsStateWithLifecycle()
     val modelList by viewModel.modelList.collectAsStateWithLifecycle()
+    val modelHijabList by viewModel.modelHijabList.collectAsStateWithLifecycle()
     val warnaList by viewModel.warnaList.collectAsStateWithLifecycle()
     val masterKainList by viewModel.masterKainList.collectAsStateWithLifecycle()
     val karyawanCutting by viewModel.karyawanCutting.collectAsStateWithLifecycle()
     val karyawanJahit by viewModel.karyawanJahit.collectAsStateWithLifecycle()
     val karyawanSteam by viewModel.karyawanSteam.collectAsStateWithLifecycle()
     val stokKainList by viewModel.stokKainList.collectAsStateWithLifecycle()
+    val stokHijabList by viewModel.stokHijabList.collectAsStateWithLifecycle()
+    val kanalPenjualan by viewModel.kanalPenjualan.collectAsStateWithLifecycle()
     val riwayatStokKain by viewModel.riwayatStokKain.collectAsStateWithLifecycle()
     val batchSelesai by viewModel.batchSelesai.collectAsStateWithLifecycle()
+    val rejectItems by viewModel.rejectItems.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     val isSubmitting by viewModel.isSubmitting.collectAsStateWithLifecycle()
     val isBatchLoading by viewModel.isBatchLoading.collectAsStateWithLifecycle()
@@ -132,7 +148,7 @@ fun AdminScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { 3 })
+    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { 5 })
 
     // Pastikan listener batch-selesai aktif
     LaunchedEffect(Unit) { viewModel.loadBatchSelesai() }
@@ -159,40 +175,15 @@ fun AdminScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Admin Gudang")
-                        Text(
-                            text = userProfile.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                actions = {
-                    IconButton(onClick = onOpenNotifications) {
-                        BadgedBox(badge = {
-                            if (unreadCount > 0) Badge { Text(if (unreadCount > 99) "99+" else unreadCount.toString()) }
-                        }) {
-                            Icon(Icons.Outlined.Notifications, contentDescription = "Notifikasi")
-                        }
-                    }
-                    IconButton(onClick = {
-                        Firebase.auth.signOut()
-                        (context as? WorkerActivity)?.finish()
-                    }) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = "Logout")
-                    }
-                }
-            )
+            WorkerTopBar("Gudang", userProfile.name, unreadCount, onOpenNotifications)
         }
     ) { innerPadding ->
         Column(modifier = Modifier.padding(innerPadding)) {
-            TabRow(selectedTabIndex = selectedTab) {
+            ScrollableTabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = MaterialTheme.colorScheme.surface,
+                edgePadding = 8.dp
+            ) {
                 Tab(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
@@ -201,11 +192,21 @@ fun AdminScreen(
                 Tab(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    text = { Text("Stok Kain") }
+                    text = { Text("Barang Keluar") }
                 )
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    text = { Text("Stok Hijab") }
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    text = { Text("Stok Kain") }
+                )
+                Tab(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
                     text = { Text("Produksi") }
                 )
             }
@@ -220,7 +221,31 @@ fun AdminScreen(
                         isLoading = isLoading,
                         onRefresh = viewModel::loadStok
                     )
-                    1 -> StokKainTab(
+                    1 -> CatatKeluarTab(
+                        stokList = stokList,
+                        stokHijabList = stokHijabList,
+                        modelList = modelList,
+                        modelHijabList = modelHijabList,
+                        kanalPenjualan = kanalPenjualan,
+                        isSubmitting = isSubmitting,
+                        currentUid = userProfile.uid,
+                        onSubmit = { barangKeluar, stokIdPerUkuran ->
+                            viewModel.catatBarangKeluar(barangKeluar, stokIdPerUkuran) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Barang keluar berhasil dicatat."
+                                        else "Gagal mencatat barang keluar."
+                                    )
+                                }
+                            }
+                        }
+                    )
+                    2 -> StokHijabTab(
+                        stokList = stokHijabList,
+                        isLoading = false,
+                        onRefresh = viewModel::loadStokHijab
+                    )
+                    3 -> StokKainTab(
                         stokKainList = stokKainList,
                         masterKainList = masterKainList,
                         warnaList = warnaList,
@@ -228,7 +253,17 @@ fun AdminScreen(
                         isSubmitting = isSubmitting,
                         onRefresh = viewModel::loadStokKain,
                         onTambah = { masterKain, warna, satuan, stokAwal, harga, catatan ->
-                            viewModel.tambahStokKain(masterKain.id, masterKain.nama_kain, warna, satuan, stokAwal, harga, catatan) { success ->
+                            viewModel.tambahStokKain(
+                                masterKain.id,
+                                masterKain.nama_kain,
+                                warna,
+                                satuan,
+                                stokAwal,
+                                harga,
+                                catatan,
+                                userProfile.uid,
+                                userProfile.name.ifBlank { "Admin Gudang" }
+                            ) { success ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
                                         if (success) "Kain berhasil ditambahkan."
@@ -238,7 +273,15 @@ fun AdminScreen(
                             }
                         },
                         onRestock = { kain, jumlah, catatan, supplier, harga ->
-                            viewModel.restockKain(kain.id, jumlah, catatan, supplier, harga) { success ->
+                            viewModel.restockKain(
+                                kain.id,
+                                jumlah,
+                                catatan,
+                                supplier,
+                                harga,
+                                userProfile.uid,
+                                userProfile.name.ifBlank { "Admin Gudang" }
+                            ) { success ->
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
                                         if (success) "Stok kain berhasil ditambah."
@@ -259,17 +302,19 @@ fun AdminScreen(
                         },
                         onLoadRiwayat = viewModel::loadRiwayatStokKain
                     )
-                    2 -> ProduksiHubTab(
+                    4 -> ProduksiHubTab(
                         modelList = modelList,
                         warnaList = warnaList,
                         stokKainList = stokKainList,
                         batchSelesai = batchSelesai,
+                        rejectItems = rejectItems,
                         karyawanCutting = karyawanCutting,
                         karyawanJahit = karyawanJahit,
                         karyawanSteam = karyawanSteam,
                         isBatchLoading = isBatchLoading,
                         isSubmitting = isSubmitting,
                         onRefreshBatch = viewModel::loadBatchSelesai,
+                        onRefreshReject = viewModel::loadPendingRejects,
                         onSubmitCutting = { model, warnaId, warnaNama, warnaHex, detailUkuran, kainDigunakan, penugasan, catatan ->
                             viewModel.buatOrderCutting(
                                 model = model,
@@ -286,6 +331,23 @@ fun AdminScreen(
                                     snackbarHostState.showSnackbar(
                                         if (success) "Order cutting berhasil dibuat!"
                                         else "Gagal membuat order. Coba lagi."
+                                    )
+                                }
+                            }
+                        },
+                        onLengkapiKain = { batch, detailUkuran, kainDigunakan, catatan ->
+                            viewModel.lengkapiKainCutting(
+                                batchId = batch.id,
+                                detailUkuran = detailUkuran,
+                                kainDigunakan = kainDigunakan,
+                                updatedByUid = userProfile.uid,
+                                updatedByNama = userProfile.name.ifBlank { "Admin Gudang" },
+                                catatan = catatan
+                            ) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Pembagian kain berhasil disimpan."
+                                        else "Gagal menyimpan pembagian kain."
                                     )
                                 }
                             }
@@ -330,6 +392,23 @@ fun AdminScreen(
                                     )
                                 }
                             }
+                        },
+                        onResolveReject = { reject, aksi, jumlah, catatan ->
+                            viewModel.resolveReject(
+                                reject = reject,
+                                aksi = aksi,
+                                jumlah = jumlah,
+                                catatan = catatan,
+                                uid = userProfile.uid,
+                                nama = userProfile.name.ifBlank { "Admin Gudang" }
+                            ) { success ->
+                                scope.launch {
+                                    snackbarHostState.showSnackbar(
+                                        if (success) "Reject berhasil diproses."
+                                        else "Reject gagal diproses."
+                                    )
+                                }
+                            }
                         }
                     )
                 }
@@ -348,30 +427,40 @@ private fun ProduksiHubTab(
     warnaList: List<Warna>,
     stokKainList: List<StokKain>,
     batchSelesai: List<BatchProduksi>,
+    rejectItems: List<com.yoki.zarqaproduction.data.model.RejectItem>,
     karyawanCutting: List<UserProfile>,
     karyawanJahit: List<UserProfile>,
     karyawanSteam: List<UserProfile>,
     isBatchLoading: Boolean,
     isSubmitting: Boolean,
     onRefreshBatch: () -> Unit,
+    onRefreshReject: () -> Unit,
     onSubmitCutting: (ModelBaju, String?, String?, String?, List<DetailUkuran>, List<KainDigunakan>, PenugasanWorker?, String?) -> Unit,
+    onLengkapiKain: (BatchProduksi, List<DetailUkuran>, List<KainDigunakan>, String?) -> Unit,
     onProsesKeJahit: (BatchProduksi, PenugasanWorker) -> Unit,
     onBatalkanCutting: (BatchProduksi) -> Unit,
-    onProsesKeSteam: (BatchProduksi, PenugasanWorker) -> Unit
+    onProsesKeSteam: (BatchProduksi, PenugasanWorker) -> Unit,
+    onResolveReject: (com.yoki.zarqaproduction.data.model.RejectItem, String, Int, String?) -> Unit
 ) {
     var selectedMenu by rememberSaveable { mutableStateOf("order") }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
+        FlowRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ProductionMenuButton("Order Cutting", selectedMenu == "order", Modifier.weight(1f)) { selectedMenu = "order" }
-            ProductionMenuButton("Hasil Cutting", selectedMenu == "cutting", Modifier.weight(1f)) { selectedMenu = "cutting" }
-            ProductionMenuButton("Jahit ke Steam", selectedMenu == "steam", Modifier.weight(1f)) { selectedMenu = "steam" }
-            ProductionMenuButton("Rekap", selectedMenu == "rekap", Modifier.weight(1f)) { selectedMenu = "rekap" }
+            ProductionMenuButton("Order Cutting", selectedMenu == "order") { selectedMenu = "order" }
+            ProductionMenuButton("Pembagian Kain", selectedMenu == "kain") { selectedMenu = "kain" }
+            ProductionMenuButton("Hasil Cutting", selectedMenu == "cutting") { selectedMenu = "cutting" }
+            ProductionMenuButton("Jahit ke Steam", selectedMenu == "steam") { selectedMenu = "steam" }
+            ProductionMenuButton(
+                label = "Reject${if (rejectItems.isNotEmpty()) " (${rejectItems.size})" else ""}",
+                selected = selectedMenu == "reject"
+            ) { selectedMenu = "reject" }
+            ProductionMenuButton("Rekap", selectedMenu == "rekap") { selectedMenu = "rekap" }
         }
 
         when (selectedMenu) {
@@ -392,6 +481,15 @@ private fun ProduksiHubTab(
                 onProsesKeJahit = onProsesKeJahit,
                 onBatalkanCutting = onBatalkanCutting
             )
+            "kain" -> PembagianKainCuttingTab(
+                batches = batchSelesai,
+                modelList = modelList,
+                stokKainList = stokKainList,
+                isLoading = isBatchLoading,
+                isSubmitting = isSubmitting,
+                onRefresh = onRefreshBatch,
+                onSubmit = onLengkapiKain
+            )
             "steam" -> SiapSteamTab(
                 batches = batchSelesai,
                 karyawanSteam = karyawanSteam,
@@ -399,6 +497,13 @@ private fun ProduksiHubTab(
                 isSubmitting = isSubmitting,
                 onRefresh = onRefreshBatch,
                 onProsesKeSteam = onProsesKeSteam
+            )
+            "reject" -> RejectTab(
+                rejectItems = rejectItems,
+                isLoading = false,
+                isSubmitting = isSubmitting,
+                onRefresh = onRefreshReject,
+                onResolve = onResolveReject
             )
             "rekap" -> RekapCuttingTab(
                 batches = batchSelesai,
@@ -470,12 +575,7 @@ private fun SiapSteamTab(
                 item { EmptyScreen("Belum ada jahit selesai yang siap steam") }
             } else {
                 items(visibleBatches, key = { it.id }) { batch ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.cardElevation(1.dp)
-                    ) {
+                    ZqCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -629,12 +729,7 @@ private fun StokTab(
                     val isExpanded = expandedModels[modelKey] ?: false
 
                     item(key = modelKey) {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(1.dp)
-                        ) {
+                        ZqCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -814,12 +909,7 @@ private fun StokKainTab(
                     val isExpanded = expandedKinds[jenis] ?: false
                     val total = items.sumOf { it.stok_tersedia }
                     item(key = "kain-$jenis") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(1.dp)
-                        ) {
+                        ZqCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1117,26 +1207,110 @@ private val TUJUAN_PENGIRIMAN_OPTIONS = listOf(
     "Web E-Commerce"
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StokHijabTab(
+    stokList: List<StokHijab>,
+    isLoading: Boolean,
+    onRefresh: () -> Unit
+) {
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(stokList, searchQuery) {
+        val query = searchQuery.trim()
+        if (query.isBlank()) stokList else stokList.filter {
+            it.nama_hijab.contains(query, ignoreCase = true) ||
+                it.nama_warna.orEmpty().contains(query, ignoreCase = true)
+        }
+    }
+    val grouped = filtered.groupBy { it.model_hijab_id ?: it.nama_hijab }
+
+    PullToRefreshBox(isRefreshing = isLoading, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    label = { Text("Cari model atau warna hijab") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            if (!isLoading && filtered.isEmpty()) {
+                item { EmptyScreen(if (stokList.isEmpty()) "Stok hijab kosong" else "Hijab tidak ditemukan") }
+            } else {
+                grouped.forEach { (_, rows) ->
+                    item(key = "hijab-${rows.firstOrNull()?.model_hijab_id ?: rows.firstOrNull()?.nama_hijab}") {
+                        ZqCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(rows.first().nama_hijab, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        Text("${rows.size} warna", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Text("${rows.sumOf { it.stok_tersedia }} pcs", fontWeight = FontWeight.SemiBold)
+                                }
+                                rows.sortedBy { it.nama_warna.orEmpty() }.forEach { stock ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(stock.nama_warna ?: "Tanpa warna")
+                                        Text("${stock.stok_tersedia} pcs", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CatatKeluarTab(
     stokList: List<StokBarangJadi>,
+    stokHijabList: List<StokHijab>,
+    modelList: List<ModelBaju>,
+    modelHijabList: List<com.yoki.zarqaproduction.data.model.ModelHijab>,
+    kanalPenjualan: List<KanalPenjualan>,
     isSubmitting: Boolean,
     currentUid: String,
-    onSubmit: (BarangKeluar, Map<String, Int>) -> Unit
+    onSubmit: (BarangKeluar, Map<String, String>) -> Unit
 ) {
-    // Hanya model yang masih ada stok
-    val modelOptions = stokList
-        .filter { it.stok_tersedia > 0 }
-        .groupBy { it.model_id }
-        .keys
-        .toList()
+    var selectedProductType by rememberSaveable { mutableStateOf("baju") }
+    // Satu pool stok dapat dipakai model reguler dan model add-on.
+    val modelOptions = remember(stokList, modelList) {
+        val stockSourceIds = stokList
+            .map { it.model_id }
+            .toSet()
+        val configuredModels = modelList
+        val stockOnlyModels = stokList
+            .filter { it.model_id in stockSourceIds }
+            .groupBy { it.model_id }
+            .mapNotNull { (id, rows) ->
+                if (configuredModels.any { it.id == id }) null
+                else ModelBaju(id = id, nama_model = rows.firstOrNull()?.nama_model.orEmpty())
+            }
+        (configuredModels + stockOnlyModels).distinctBy { it.id }.sortedBy { it.nama_model }
+    }
 
     var selectedModelId by rememberSaveable { mutableStateOf("") }
     var dropdownModelExpanded by remember { mutableStateOf(false) }
 
     var selectedWarnaKey by rememberSaveable { mutableStateOf("") }
     var dropdownWarnaExpanded by remember { mutableStateOf(false) }
+    var dropdownVariantExpanded by remember { mutableStateOf(false) }
 
     var tujuan by rememberSaveable { mutableStateOf("") }
     var dropdownTujuanExpanded by remember { mutableStateOf(false) }
@@ -1145,11 +1319,96 @@ private fun CatatKeluarTab(
     var inputPerUkuran by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     var formError by remember { mutableStateOf<String?>(null) }
 
-    // Opsi warna untuk model yang dipilih
-    val modelItemsWithStok = stokList.filter { it.model_id == selectedModelId && it.stok_tersedia > 0 }
-    val warnaOptionsForModel = modelItemsWithStok
-        .map { UIWarnaOption(it.nama_warna ?: "Standar", it.nama_warna ?: "Standar", it.kode_hex_warna ?: "") }
+    val hijabModelOptions = remember(stokHijabList, modelHijabList) {
+        val activeMasters = modelHijabList.associateBy { it.id }
+        val fromStock = stokHijabList
+            .groupBy { it.model_hijab_id ?: it.nama_hijab }
+            .map { (id, rows) ->
+                activeMasters[id] ?: com.yoki.zarqaproduction.data.model.ModelHijab(
+                    id = id,
+                    nama_hijab = rows.firstOrNull()?.nama_hijab.orEmpty()
+                )
+            }
+            .filter { it.nama_hijab.isNotBlank() }
+        (modelHijabList + fromStock).distinctBy { it.id }.sortedBy { it.nama_hijab }
+    }
+
+    val selectedModel = modelOptions.firstOrNull { it.id == selectedModelId }
+    val selectedStockModelId = selectedModel?.stok_model_id ?: selectedModelId
+
+    var selectedHijabModelId by rememberSaveable { mutableStateOf("") }
+    var selectedHijabStockId by rememberSaveable { mutableStateOf("") }
+    var dropdownHijabModelExpanded by remember { mutableStateOf(false) }
+    var dropdownHijabWarnaExpanded by remember { mutableStateOf(false) }
+    val selectedHijabModel = hijabModelOptions.firstOrNull { it.id == selectedHijabModelId }
+    val hijabStockOptions = stokHijabList.filter {
+        it.model_hijab_id == selectedHijabModelId ||
+            (selectedHijabModelId.isNotBlank() && it.nama_hijab == selectedHijabModel?.nama_hijab)
+    }
+    val selectedHijabStock = hijabStockOptions.firstOrNull { it.id == selectedHijabStockId }
+
+    var selectedVariantId by rememberSaveable { mutableStateOf("") }
+    val variants = selectedModel?.let(::getVarianPenjualan).orEmpty()
+    val selectedVariant = variants.firstOrNull { it.id == selectedVariantId } ?: variants.firstOrNull()
+    val selectedModelColorId = selectedModel?.warna_tersedia
+        ?.firstOrNull { it.nama_warna.equals(selectedWarnaKey, ignoreCase = true) }
+        ?.warna_id
+    val selectedVariantComponents = selectedVariant?.komponen.orEmpty().map { component ->
+        component.copy(
+            stok_hijab_id = resolveStokHijabIdUntukWarna(
+                component,
+                selectedModelColorId,
+                selectedWarnaKey,
+                stokHijabList
+            )
+        )
+    }
+    val missingAddOnStock = selectedVariantComponents.any { component ->
+        component.tipe == "aksesori" && component.kelola_stok &&
+            (component.stok_hijab_id.isNullOrBlank() || stokHijabList.none { it.id == component.stok_hijab_id })
+    }
+
+    // Opsi warna berasal dari pool stok induk, bukan dari model add-on.
+    val modelItemsWithStok = stokList.filter {
+        it.model_id == selectedStockModelId
+    }
+    val warnaOptionsForModel = (selectedModel?.warna_tersedia.orEmpty().map {
+        UIWarnaOption(it.warna_id, it.nama_warna.ifBlank { "Standar" }, it.kode_hex)
+    } + modelItemsWithStok.map {
+        UIWarnaOption(it.nama_warna ?: "Standar", it.nama_warna ?: "Standar", it.kode_hex_warna ?: "")
+    })
         .distinctBy { it.nama }
+
+    val selectedChannel = kanalPenjualan.firstOrNull { it.nama == tujuan }
+    val channelFee = adminFeeForChannel(kanalPenjualan.ifEmpty { DEFAULT_KANAL_PENJUALAN }, tujuan)
+    val tujuanOptions = (kanalPenjualan.ifEmpty { DEFAULT_KANAL_PENJUALAN })
+        .filter { it.aktif }
+
+    fun hargaHijabKanal(model: com.yoki.zarqaproduction.data.model.ModelHijab?): Double {
+        val channelPrice = selectedChannel?.id?.let { model?.harga_jual_per_kanal?.get(it) }
+        return if (channelPrice != null && channelPrice > 0.0) channelPrice else model?.harga_jual ?: 0.0
+    }
+
+    fun hargaBajuKanal(ukuran: String): Double {
+        val sourceModel = modelList.firstOrNull { it.id == selectedStockModelId } ?: selectedModel
+        val variant = selectedVariant
+        val custom = if (variant?.harga_jual_mode == "custom") {
+            selectedChannel?.id?.let { variant.harga_jual_per_kanal[it] }.orEmpty()[ukuran]
+                ?: variant.harga_jual_per_ukuran[ukuran]
+                ?: variant.harga_jual
+        } else null
+        val base = custom ?: selectedChannel?.id?.let { sourceModel?.harga_jual_per_kanal?.get(it) }.orEmpty()[ukuran]
+            ?: sourceModel?.harga_jual_per_ukuran?.get(ukuran)
+            ?: sourceModel?.harga_jual
+            ?: 0.0
+        if (variant?.harga_jual_mode != "induk_plus_addon") return base
+        val addOn = selectedVariantComponents.filter { it.tipe == "aksesori" && it.jumlah > 0 }
+            .sumOf { component ->
+                val model = modelHijabList.firstOrNull { it.id == component.model_hijab_id }
+                hargaHijabKanal(model) * component.jumlah
+            }
+        return base + addOn
+    }
 
     // Auto-select warna pertama jika belum dipilih atau pilihan tidak valid
     LaunchedEffect(selectedModelId, warnaOptionsForModel) {
@@ -1158,14 +1417,36 @@ private fun CatatKeluarTab(
         }
     }
 
-    val selectedModelItems = modelItemsWithStok
-        .filter { (it.nama_warna ?: "Standar") == selectedWarnaKey }
-        .sortedBy { it.ukuran }
+    val selectedModelItems = remember(selectedModel, modelItemsWithStok, selectedWarnaKey) {
+        val rows = modelItemsWithStok.filter { (it.nama_warna ?: "Standar") == selectedWarnaKey }
+        val sizes = (selectedModel?.ukuran_tersedia.orEmpty() + rows.map { it.ukuran })
+            .map(::canonicalUkuran)
+            .distinct()
+            .sortedBy(::ukuranOrderIndex)
+        sizes.map { size ->
+            val matching = rows.filter { canonicalUkuran(it.ukuran) == size }
+            val first = matching.firstOrNull()
+            (first ?: StokBarangJadi(
+                model_id = selectedStockModelId,
+                nama_model = selectedModel?.nama_model.orEmpty(),
+                nama_warna = selectedWarnaKey.takeIf { it.isNotBlank() && it != "Standar" },
+                ukuran = size
+            )).copy(
+                ukuran = size,
+                stok_tersedia = matching.sumOf { it.stok_tersedia },
+                source_ids = matching.flatMap { it.source_ids.ifEmpty { listOf(it.id) } }
+            )
+        }
+    }
 
-    val selectedModelName = modelItemsWithStok.firstOrNull()?.nama_model ?: ""
+    val selectedModelName = selectedModel?.nama_model
+        ?: modelItemsWithStok.firstOrNull()?.nama_model
+        ?: ""
     val selectedWarnaObj = warnaOptionsForModel.find { it.nama == selectedWarnaKey }
     val totalInput = inputPerUkuran.values.sumOf { it.toIntOrNull() ?: 0 }
     val totalAvailable = selectedModelItems.sumOf { it.stok_tersedia }
+    var hijabTotalInput by rememberSaveable { mutableStateOf("") }
+    val hijabTotal = hijabTotalInput.toIntOrNull() ?: 0
 
     Column(
         modifier = Modifier
@@ -1174,13 +1455,33 @@ private fun CatatKeluarTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Card: Pilih Model & Warna
-        Card(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            listOf("baju" to "Baju", "hijab" to "Hijab").forEach { (type, label) ->
+                Button(
+                    onClick = {
+                        selectedProductType = type
+                        selectedModelId = ""
+                        selectedHijabModelId = ""
+                        selectedHijabStockId = ""
+                        selectedWarnaKey = ""
+                        selectedVariantId = ""
+                        inputPerUkuran = emptyMap()
+                        hijabTotalInput = ""
+                        formError = null
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = if (selectedProductType == type) ButtonDefaults.buttonColors()
+                    else ButtonDefaults.outlinedButtonColors()
+                ) { Text(label) }
+            }
+        }
+
+        if (selectedProductType == "baju") {
+        // Card: Pilih Model & Warna
+        ZqCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "Pilih Model & Warna Baju",
@@ -1213,13 +1514,13 @@ private fun CatatKeluarTab(
                                 onClick = { dropdownModelExpanded = false }
                             )
                         }
-                        modelOptions.forEach { modelId ->
-                            val namaModel = stokList.first { it.model_id == modelId }.nama_model
+                        modelOptions.forEach { model ->
                             DropdownMenuItem(
-                                text = { Text(namaModel) },
+                                text = { Text(model.nama_model) },
                                 onClick = {
-                                    selectedModelId = modelId
+                                    selectedModelId = model.id
                                     selectedWarnaKey = ""
+                                    selectedVariantId = ""
                                     inputPerUkuran = emptyMap()
                                     formError = null
                                     dropdownModelExpanded = false
@@ -1285,6 +1586,46 @@ private fun CatatKeluarTab(
                     }
                 }
 
+                if (variants.size > 1) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    ExposedDropdownMenuBox(
+                        expanded = dropdownVariantExpanded,
+                        onExpandedChange = { dropdownVariantExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedVariant?.nama_varian.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Add-on penjualan") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(dropdownVariantExpanded) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(
+                            expanded = dropdownVariantExpanded,
+                            onDismissRequest = { dropdownVariantExpanded = false }
+                        ) {
+                            variants.forEach { variant ->
+                                DropdownMenuItem(
+                                    text = { Text(variant.nama_varian.ifBlank { "Reguler" }) },
+                                    onClick = {
+                                        selectedVariantId = variant.id
+                                        dropdownVariantExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (selectedVariantComponents.any { it.tipe == "aksesori" && it.kelola_stok }) {
+                        Text(
+                            text = if (missingAddOnStock) "Stok add-on belum terhubung untuk warna ini"
+                            else "Stok add-on akan ikut berkurang saat dicatat",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (missingAddOnStock) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
                 if (selectedModelItems.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(
@@ -1321,14 +1662,89 @@ private fun CatatKeluarTab(
                 }
             }
         }
+        }
+
+        if (selectedProductType == "hijab") {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Pilih Hijab", style = MaterialTheme.typography.labelLarge)
+                    ExposedDropdownMenuBox(
+                        expanded = dropdownHijabModelExpanded,
+                        onExpandedChange = { dropdownHijabModelExpanded = it }
+                    ) {
+                        OutlinedTextField(
+                            value = selectedHijabModel?.nama_hijab.orEmpty(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Model hijab") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(dropdownHijabModelExpanded) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                            isError = formError != null && selectedHijabModel == null
+                        )
+                        ExposedDropdownMenu(
+                            expanded = dropdownHijabModelExpanded,
+                            onDismissRequest = { dropdownHijabModelExpanded = false }
+                        ) {
+                            hijabModelOptions.forEach { model ->
+                                DropdownMenuItem(
+                                    text = { Text(model.nama_hijab) },
+                                    onClick = {
+                                        selectedHijabModelId = model.id
+                                        selectedHijabStockId = ""
+                                        dropdownHijabModelExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (selectedHijabModel != null) {
+                        ExposedDropdownMenuBox(
+                            expanded = dropdownHijabWarnaExpanded,
+                            onExpandedChange = { dropdownHijabWarnaExpanded = it }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedHijabStock?.nama_warna ?: "Pilih warna",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("Warna") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(dropdownHijabWarnaExpanded) },
+                                modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+                                isError = formError != null && selectedHijabStock == null
+                            )
+                            ExposedDropdownMenu(
+                                expanded = dropdownHijabWarnaExpanded,
+                                onDismissRequest = { dropdownHijabWarnaExpanded = false }
+                            ) {
+                                hijabStockOptions.forEach { stock ->
+                                    DropdownMenuItem(
+                                        text = { Text(stock.nama_warna ?: "Tanpa warna") },
+                                        onClick = {
+                                            selectedHijabStockId = stock.id
+                                            dropdownHijabWarnaExpanded = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = hijabTotalInput,
+                        onValueChange = { hijabTotalInput = it; formError = null },
+                        label = { Text("Jumlah pcs") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    selectedHijabStock?.let { stock ->
+                        Text("Stok tersedia: ${stock.stok_tersedia} pcs", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
 
         // Card: Jumlah per Ukuran
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp)
-        ) {
+        if (selectedProductType == "baju") {
+        ZqCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "Jumlah per Ukuran",
@@ -1368,14 +1784,10 @@ private fun CatatKeluarTab(
                 }
             }
         }
+        }
 
         // Card: Tujuan & Keterangan
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp)
-        ) {
+        ZqCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
                     text = "Tujuan & Keterangan",
@@ -1402,11 +1814,22 @@ private fun CatatKeluarTab(
                         expanded = dropdownTujuanExpanded,
                         onDismissRequest = { dropdownTujuanExpanded = false }
                     ) {
-                        TUJUAN_PENGIRIMAN_OPTIONS.forEach { opt ->
+                        tujuanOptions.forEach { channel ->
                             DropdownMenuItem(
-                                text = { Text(opt) },
+                                text = {
+                                    Column {
+                                        Text(channel.nama)
+                                        if (channel.biaya_admin_persen > 0.0) {
+                                            Text(
+                                                "Admin ${formatDouble(channel.biaya_admin_persen)}%",
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                },
                                 onClick = {
-                                    tujuan = opt
+                                    tujuan = channel.nama
                                     formError = null
                                     dropdownTujuanExpanded = false
                                 }
@@ -1415,6 +1838,14 @@ private fun CatatKeluarTab(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
+                if (tujuan.isNotBlank()) {
+                    Text(
+                        "Kanal: ${selectedChannel?.nama ?: tujuan} - Admin ${formatDouble(channelFee)}%",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                }
                 OutlinedTextField(
                     value = keterangan,
                     onValueChange = { keterangan = it },
@@ -1440,11 +1871,11 @@ private fun CatatKeluarTab(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Total keluar: $totalInput pcs",
+                text = "Total keluar: ${if (selectedProductType == "hijab") hijabTotal else totalInput} pcs",
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            if (selectedModelItems.isNotEmpty()) {
+            if (selectedProductType == "baju" && selectedModelItems.isNotEmpty()) {
                 Text(
                     text = "Sisa: ${(totalAvailable - totalInput).coerceAtLeast(0)} pcs",
                     fontSize = 12.sp,
@@ -1456,35 +1887,81 @@ private fun CatatKeluarTab(
         Button(
             onClick = {
                 // Validasi
-                if (selectedModelId.isEmpty()) { formError = "Pilih model terlebih dahulu"; return@Button }
                 if (tujuan.isBlank()) { formError = "Tujuan tidak boleh kosong"; return@Button }
 
-                val detailList = selectedModelItems.mapNotNull { stok ->
-                    val jumlah = inputPerUkuran[stok.ukuran]?.toIntOrNull() ?: 0
-                    if (jumlah > 0) DetailKeluar(stok.ukuran, jumlah) else null
-                }
-                if (detailList.isEmpty()) { formError = "Masukkan jumlah minimal untuk satu ukuran"; return@Button }
-
-                val melebihi = detailList.find { detail ->
-                    val stok = selectedModelItems.find { it.ukuran == detail.ukuran }
-                    (stok?.stok_tersedia ?: 0) < detail.jumlah_pcs
-                }
-                if (melebihi != null) {
-                    formError = "Jumlah ukuran ${melebihi.ukuran} melebihi stok tersedia"
+                if (selectedProductType == "hijab") {
+                    if (selectedHijabModel == null) { formError = "Pilih model hijab terlebih dahulu"; return@Button }
+                    if (hijabTotal <= 0) { formError = "Masukkan jumlah hijab"; return@Button }
+                    onSubmit(
+                        BarangKeluar(
+                            model_id = selectedHijabModel.id,
+                            jenis_produk = "hijab",
+                            model_hijab_id = selectedHijabModel.id,
+                            stok_hijab_id = selectedHijabStock?.id,
+                            nama_model = selectedHijabModel.nama_hijab,
+                            nama_warna = selectedHijabStock?.nama_warna,
+                            warna_id = selectedHijabStock?.warna_id,
+                            kode_hex_warna = selectedHijabStock?.kode_hex_warna,
+                            harga_jual_per_pcs = hargaHijabKanal(selectedHijabModel),
+                            harga_jual_bersih_per_pcs = netSalesValue(hargaHijabKanal(selectedHijabModel), channelFee),
+                            harga_produksi_per_pcs = selectedHijabModel.harga_produksi,
+                            kanal_penjualan_id = selectedChannel?.id,
+                            biaya_admin_persen = channelFee,
+                            total_pcs = hijabTotal,
+                            tujuan = tujuan.trim(),
+                            keterangan = keterangan.ifBlank { null },
+                            dicatat_oleh = currentUid
+                        ),
+                        emptyMap()
+                    )
+                    selectedHijabModelId = ""
+                    selectedHijabStockId = ""
+                    hijabTotalInput = ""
+                    tujuan = ""
+                    keterangan = ""
+                    formError = null
                     return@Button
                 }
 
+                if (selectedModelId.isEmpty()) { formError = "Pilih model terlebih dahulu"; return@Button }
+
+                val detailList = selectedModelItems.mapNotNull { stok ->
+                    val jumlah = inputPerUkuran[stok.ukuran]?.toIntOrNull() ?: 0
+                    if (jumlah > 0) {
+                        DetailKeluar(
+                            ukuran = stok.ukuran,
+                            jumlah_pcs = jumlah,
+                            harga_jual = hargaBajuKanal(stok.ukuran),
+                            harga_jual_bersih = netSalesValue(hargaBajuKanal(stok.ukuran), channelFee),
+                            biaya_admin_persen = channelFee,
+                            harga_produksi = selectedVariant?.harga_produksi_per_ukuran?.get(stok.ukuran)
+                                ?: selectedVariant?.harga_produksi
+                                ?: selectedModel?.harga_produksi_per_ukuran?.get(stok.ukuran)
+                                ?: selectedModel?.harga_produksi
+                        )
+                    } else null
+                }
+                if (detailList.isEmpty()) { formError = "Masukkan jumlah minimal untuk satu ukuran"; return@Button }
+
                 val stokIdPerUkuran = detailList.associate { detail ->
                     val stok = selectedModelItems.first { it.ukuran == detail.ukuran }
-                    stok.id to detail.jumlah_pcs
+                    detail.ukuran to (stok.source_ids.ifEmpty { listOf(stok.id) }).joinToString("|")
                 }
 
                 val firstItem = selectedModelItems.firstOrNull()
                 val barangKeluar = BarangKeluar(
                     model_id        = selectedModelId,
+                    jenis_produk    = "baju",
+                    stok_model_id   = selectedStockModelId,
                     nama_model      = selectedModelName,
+                    nama_varian     = selectedVariant?.nama_varian,
+                    varian_id       = selectedVariant?.id,
                     nama_warna      = firstItem?.nama_warna,
+                    warna_id        = selectedModelColorId,
                     kode_hex_warna  = firstItem?.kode_hex_warna,
+                    komponen_varian = selectedVariantComponents,
+                    kanal_penjualan_id = selectedChannel?.id,
+                    biaya_admin_persen = channelFee,
                     detail_keluar   = detailList,
                     total_pcs       = detailList.sumOf { it.jumlah_pcs },
                     tujuan          = tujuan.trim(),
@@ -1497,6 +1974,7 @@ private fun CatatKeluarTab(
                 // Reset form
                 selectedModelId = ""
                 selectedWarnaKey = ""
+                selectedVariantId = ""
                 inputPerUkuran = emptyMap()
                 tujuan = ""
                 keterangan = ""
@@ -1615,12 +2093,7 @@ private fun OrderCuttingTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Card: Pilih Model
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(1.dp)
-        ) {
+        ZqCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Pilih Model", style = MaterialTheme.typography.labelLarge)
                 Spacer(modifier = Modifier.height(8.dp))
@@ -1674,12 +2147,7 @@ private fun OrderCuttingTab(
 
         // Card: Pilih Warna
         if (selectedModel != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Warna Produksi", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1738,12 +2206,7 @@ private fun OrderCuttingTab(
 
         // Card: Ukuran Produksi
         if (selectedModel != null && ukuranTersedia.isNotEmpty()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Ukuran Produksi", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1798,12 +2261,7 @@ private fun OrderCuttingTab(
                 parseDecimal(kainInputs[key]?.jumlahStr.orEmpty())
             }
 
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1905,12 +2363,7 @@ private fun OrderCuttingTab(
 
         // Card: Penugasan Cutting
         if (selectedModel != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Penugasan Cutting", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1956,12 +2409,7 @@ private fun OrderCuttingTab(
 
         // Card: Catatan
         if (selectedModel != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(1.dp)
-            ) {
+            ZqCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Catatan (opsional)", style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.height(8.dp))
@@ -1985,7 +2433,11 @@ private fun OrderCuttingTab(
         }
 
         Text(
-            "Estimasi otomatis: $totalPcs pcs${if (selectedUkuran.isNotBlank()) " ukuran $selectedUkuran" else ""}",
+            if (orderedKainKeys.isEmpty()) {
+                "Order akan masuk Menunggu Kain. Estimasi diisi saat pembagian kain."
+            } else {
+                "Estimasi otomatis: $totalPcs pcs${if (selectedUkuran.isNotBlank()) " ukuran $selectedUkuran" else ""}"
+            },
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1997,15 +2449,11 @@ private fun OrderCuttingTab(
                 if (model == null) { formError = "Pilih model terlebih dahulu"; return@Button }
                 if (selectedUkuran.isBlank()) { formError = "Pilih ukuran produksi"; return@Button }
                 if (selectedKaryawanId.isEmpty()) { formError = "Pilih kepala cutting"; return@Button }
-                if (orderedKainKeys.isEmpty()) {
-                    formError = "Pilih minimal satu kain yang digunakan"
-                    return@Button
-                }
-                if (estimasiJadi <= 0) {
+                if (orderedKainKeys.isNotEmpty() && estimasiJadi <= 0) {
                     formError = "Isi jumlah kain dan yard per pcs sampai estimasi jadi muncul"
                     return@Button
                 }
-                val detail = listOf(DetailUkuran(selectedUkuran, estimasiJadi))
+                val detail = listOf(DetailUkuran(selectedUkuran, if (orderedKainKeys.isEmpty()) 0 else estimasiJadi))
                 val kainDigunakan = orderedKainKeys.map { key ->
                     val input = kainInputs[key] ?: AdminKainInput()
                     val kain = stokKainList.find { it.id == input.kainId }
@@ -2031,7 +2479,7 @@ private fun OrderCuttingTab(
                         kain_id = kain.id,
                         nama_kain = kain.nama_kain,
                         satuan = kain.satuan,
-                        jumlah_dipakai = jumlah
+                    jumlah_dipakai = jumlah
                     )
                 }
                 val penugasan = selectedKaryawan?.let { PenugasanWorker(uid = it.uid, nama = it.name) }
@@ -2263,7 +2711,11 @@ private fun parseAdminHexColor(hex: String): Color {
 }
 
 private fun formatDouble(value: Double): String {
-    return java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+    val rounded = java.math.BigDecimal.valueOf(value)
+        .setScale(1, java.math.RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+    return java.text.DecimalFormat("#,##0.#", java.text.DecimalFormatSymbols(java.util.Locale.forLanguageTag("id-ID")))
+        .format(rounded)
 }
 
 private fun parseDecimal(value: String): Double {
@@ -2483,11 +2935,7 @@ private fun RekapCuttingTab(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
+                ZqCard(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Rekap Penugasan Cutting", fontWeight = FontWeight.SemiBold)
                         Text(
@@ -2516,11 +2964,7 @@ private fun RekapCuttingTab(
             } else {
                 groups.forEach { group ->
                     item(key = "head-${group.nama}") {
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                        ) {
+                        ZqCard(modifier = Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.secondaryContainer) {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(group.nama, fontWeight = FontWeight.SemiBold)
                                 Text(
@@ -2553,12 +2997,7 @@ private fun RekapCuttingTab(
                     }
 
                     items(group.rows, key = { it.id }) { batch ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            elevation = CardDefaults.cardElevation(1.dp)
-                        ) {
+                        ZqCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.Top) {
                                     Column(Modifier.weight(1.1f)) {
@@ -2613,15 +3052,21 @@ private fun HasilCuttingTab(
     var selectedStatusMenu by rememberSaveable { mutableStateOf("pending") }
     var cancelTarget by remember { mutableStateOf<BatchProduksi?>(null) }
     val uniqueBatches = remember(batches) { batches.distinctBy { it.id } }
-    val pendingBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "PENDING_CUTTING" } }
-    val prosesBatches = remember(uniqueBatches) { uniqueBatches.filter { it.status == "CUTTING_IN_PROGRESS" } }
+    val pendingBatches = remember(uniqueBatches) {
+        uniqueBatches.filter { it.status in listOf("PENDING_KAIN", "PENDING_CUTTING") }
+    }
+    val prosesBatches = remember(uniqueBatches) {
+        uniqueBatches.filter {
+            it.status in listOf("CUTTING_IN_PROGRESS", "JAHIT_IN_PROGRESS", "STEAM_IN_PROGRESS")
+        }
+    }
     val selesaiBatches = remember(uniqueBatches) {
         val assignedSourceIds = uniqueBatches
             .filter { it.status == "CUTTING_DONE" && it.dari_potongan && !it.sumber_batch_id.isNullOrBlank() }
             .mapNotNull { it.sumber_batch_id }
             .toSet()
         uniqueBatches.filter { batch ->
-            batch.status == "CUTTING_DONE" &&
+            batch.status in listOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE") &&
                 (batch.dari_potongan || batch.id !in assignedSourceIds)
         }
     }
@@ -2708,12 +3153,7 @@ private fun HasilCuttingTab(
                         batch.status == "CUTTING_IN_PROGRESS" -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                         else -> MaterialTheme.colorScheme.surface
                     }
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = cardColor),
-                        elevation = CardDefaults.cardElevation(1.dp)
-                    ) {
+                    ZqCard(modifier = Modifier.fillMaxWidth(), color = cardColor) {
                         Column(modifier = Modifier.padding(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -2805,7 +3245,7 @@ private fun HasilCuttingTab(
                                     )
                                 }
                             }
-                            if (batch.status == "PENDING_CUTTING") {
+                            if (batch.status != "COMPLETED") {
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = { cancelTarget = batch },

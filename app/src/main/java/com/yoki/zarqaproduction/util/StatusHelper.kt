@@ -3,6 +3,7 @@ package com.yoki.zarqaproduction.util
 import androidx.compose.ui.graphics.Color
 
 fun statusBgColor(status: String): Color = when (status) {
+    "PENDING_KAIN"        -> Color(0xFFCFFAFE)
     "PENDING_CUTTING"     -> Color(0xFFE2E8F0)
     "CUTTING_IN_PROGRESS" -> Color(0xFFFED7AA)
     "CUTTING_DONE"        -> Color(0xFFFEF08A)
@@ -15,6 +16,7 @@ fun statusBgColor(status: String): Color = when (status) {
 }
 
 fun statusTextColor(status: String): Color = when (status) {
+    "PENDING_KAIN"        -> Color(0xFF0E7490)
     "PENDING_CUTTING"     -> Color(0xFF475569)
     "CUTTING_IN_PROGRESS" -> Color(0xFFC2410C)
     "CUTTING_DONE"        -> Color(0xFF854D0E)
@@ -27,6 +29,7 @@ fun statusTextColor(status: String): Color = when (status) {
 }
 
 fun statusLabel(status: String): String = when (status) {
+    "PENDING_KAIN"        -> "Menunggu Kain"
     "PENDING_CUTTING"     -> "Menunggu Cutting"
     "CUTTING_IN_PROGRESS" -> "Sedang Cutting"
     "CUTTING_DONE"        -> "Cutting Selesai"

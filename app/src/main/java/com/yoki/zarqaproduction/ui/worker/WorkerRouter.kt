@@ -3,6 +3,9 @@ package com.yoki.zarqaproduction.ui.worker
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,6 +93,9 @@ fun WorkerRouter(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                // Tinggi banner dan nav bar sudah dipakai; keyboard hanya menambah selisihnya.
+                .consumeWindowInsets(innerPadding)
+                .imePadding()
         ) {
             when (normalizedProfile.role) {
                 "kepala_cutting" -> CuttingScreen(
@@ -142,7 +148,7 @@ private fun WorkerBottomBannerAd(adUnitId: String) {
     }
 
     AndroidView(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding(),
         factory = {
             adView.apply {
                 layoutParams = ViewGroup.LayoutParams(

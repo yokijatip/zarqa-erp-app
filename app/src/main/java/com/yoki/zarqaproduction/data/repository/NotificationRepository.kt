@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.data.repository
 
+import com.yoki.zarqaproduction.data.LiveCache
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.firestore
@@ -25,11 +26,9 @@ class NotificationRepository {
     }
 
     suspend fun getNotifikasi(uid: String): Result<List<NotificationItem>> = runCatching {
-        val snap = col(uid)
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .limit(50)
-            .get()
-            .await()
+        val snap = LiveCache.get(
+            col(uid).orderBy("createdAt", Query.Direction.DESCENDING).limit(50)
+        )
         snap.documents.map { doc ->
             doc.toObject(NotificationItem::class.java)!!.copy(id = doc.id)
         }

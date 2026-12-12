@@ -3,21 +3,29 @@ package com.yoki.zarqaproduction.ui.worker.admin
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.firestore.ListenerRegistration
-import com.yoki.zarqaproduction.data.model.BarangKeluar
 import com.yoki.zarqaproduction.data.model.BatchProduksi
+import com.yoki.zarqaproduction.data.model.BarangKeluar
+import com.yoki.zarqaproduction.data.model.DEFAULT_KANAL_PENJUALAN
+import com.yoki.zarqaproduction.data.model.KanalPenjualan
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.KainDigunakan
 import com.yoki.zarqaproduction.data.model.ModelBaju
+import com.yoki.zarqaproduction.data.model.ModelHijab
 import com.yoki.zarqaproduction.data.model.MasterKain
 import com.yoki.zarqaproduction.data.model.PenugasanWorker
 import com.yoki.zarqaproduction.data.model.RiwayatStokKain
+import com.yoki.zarqaproduction.data.model.RejectItem
 import com.yoki.zarqaproduction.data.model.StokBarangJadi
 import com.yoki.zarqaproduction.data.model.StokKain
+import com.yoki.zarqaproduction.data.model.StokHijab
 import com.yoki.zarqaproduction.data.model.UserProfile
 import com.yoki.zarqaproduction.data.model.Warna
 import com.yoki.zarqaproduction.data.repository.BarangJadiRepository
 import com.yoki.zarqaproduction.data.repository.BatchRepository
 import com.yoki.zarqaproduction.data.repository.MasterDataRepository
+import com.yoki.zarqaproduction.data.repository.PenjualanRepository
+import com.yoki.zarqaproduction.data.repository.RejectRepository
+import com.yoki.zarqaproduction.data.repository.StokHijabRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -28,9 +36,14 @@ class AdminViewModel : ViewModel() {
     private val barangJadiRepo = BarangJadiRepository()
     private val batchRepo = BatchRepository()
     private val masterRepo = MasterDataRepository()
+    private val rejectRepo = RejectRepository()
+    private val stokHijabRepo = StokHijabRepository()
+    private val penjualanRepo = PenjualanRepository()
 
     private var stokListener: ListenerRegistration? = null
     private var batchSelesaiListener: ListenerRegistration? = null
+    private var rejectListener: ListenerRegistration? = null
+    private var stokHijabListener: ListenerRegistration? = null
 
     // ── Stok barang jadi ───────────────────────────────────────────────
     private val _stokList = MutableStateFlow<List<StokBarangJadi>>(emptyList())
@@ -40,9 +53,21 @@ class AdminViewModel : ViewModel() {
     private val _batchSelesai = MutableStateFlow<List<BatchProduksi>>(emptyList())
     val batchSelesai: StateFlow<List<BatchProduksi>> = _batchSelesai
 
+    private val _rejectItems = MutableStateFlow<List<RejectItem>>(emptyList())
+    val rejectItems: StateFlow<List<RejectItem>> = _rejectItems
+
+    private val _stokHijabList = MutableStateFlow<List<StokHijab>>(emptyList())
+    val stokHijabList: StateFlow<List<StokHijab>> = _stokHijabList
+
+    private val _kanalPenjualan = MutableStateFlow(DEFAULT_KANAL_PENJUALAN)
+    val kanalPenjualan: StateFlow<List<KanalPenjualan>> = _kanalPenjualan
+
     // ── Master data untuk form order cutting ──────────────────────────
     private val _modelList = MutableStateFlow<List<ModelBaju>>(emptyList())
     val modelList: StateFlow<List<ModelBaju>> = _modelList
+
+    private val _modelHijabList = MutableStateFlow<List<ModelHijab>>(emptyList())
+    val modelHijabList: StateFlow<List<ModelHijab>> = _modelHijabList
 
     private val _warnaList = MutableStateFlow<List<Warna>>(emptyList())
     val warnaList: StateFlow<List<Warna>> = _warnaList
@@ -80,14 +105,27 @@ class AdminViewModel : ViewModel() {
 
     init {
         startListening()
+        startListeningStokHijab()
+        loadPendingRejects()
         loadMasterData()
+        loadKanalPenjualan()
     }
 
     fun loadStok() = startListening()
 
+    fun loadStokHijab() = startListeningStokHijab()
+
+    fun loadKanalPenjualan() {
+        viewModelScope.launch {
+            penjualanRepo.getChannels()
+                .onSuccess { _kanalPenjualan.value = it }
+                .onFailure { Timber.e(it, "Gagal load kanal penjualan") }
+        }
+    }
+
     fun loadStokKain() {
         viewModelScope.launch {
-            batchRepo.listStokKain()
+            batchRepo.listStokKain(segar = true)
                 .onSuccess { _stokKainList.value = it }
                 .onFailure { Timber.e(it, "Gagal load stok kain") }
         }
@@ -113,6 +151,9 @@ class AdminViewModel : ViewModel() {
             masterRepo.listModelBaju(aktifOnly = true)
                 .onSuccess { _modelList.value = it }
                 .onFailure { Timber.e(it, "Gagal load model") }
+            masterRepo.listModelHijab(aktifOnly = true)
+                .onSuccess { _modelHijabList.value = it }
+                .onFailure { Timber.e(it, "Gagal load model hijab") }
             masterRepo.listWarna()
                 .onSuccess { _warnaList.value = it }
                 .onFailure { Timber.e(it, "Gagal load warna") }
@@ -147,20 +188,6 @@ class AdminViewModel : ViewModel() {
         ) { stok ->
             _stokList.value = stok
             _isLoading.value = false
-        }
-    }
-
-    fun catatKeluar(
-        barangKeluar: BarangKeluar,
-        stokIdPerUkuran: Map<String, Int>,
-        onResult: (Boolean) -> Unit
-    ) {
-        viewModelScope.launch {
-            _isSubmitting.value = true
-            barangJadiRepo.catatBarangKeluar(barangKeluar, stokIdPerUkuran)
-                .onSuccess { onResult(true) }
-                .onFailure { Timber.e(it, "Gagal catat barang keluar"); onResult(false) }
-            _isSubmitting.value = false
         }
     }
 
@@ -207,11 +234,13 @@ class AdminViewModel : ViewModel() {
         stokAwal: Double,
         hargaPerUnit: Double?,
         catatan: String?,
+        dibuatOlehUid: String,
+        dibuatOlehNama: String,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
             _isSubmitting.value = true
-            batchRepo.tambahStokKain(masterKainId, namaKain, warna, satuan, stokAwal, hargaPerUnit, catatan)
+            batchRepo.tambahStokKain(masterKainId, namaKain, warna, satuan, stokAwal, hargaPerUnit, catatan, dibuatOlehUid, dibuatOlehNama)
                 .onSuccess {
                     loadStokKain()
                     onResult(true)
@@ -231,11 +260,13 @@ class AdminViewModel : ViewModel() {
         catatan: String?,
         supplier: String?,
         hargaPerUnit: Double?,
+        dibuatOlehUid: String,
+        dibuatOlehNama: String,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
             _isSubmitting.value = true
-            batchRepo.restockKain(id, jumlah, catatan, supplier, hargaPerUnit)
+            batchRepo.restockKain(id, jumlah, catatan, supplier, hargaPerUnit, dibuatOlehUid, dibuatOlehNama)
                 .onSuccess {
                     loadStokKain()
                     onResult(true)
@@ -308,6 +339,57 @@ class AdminViewModel : ViewModel() {
         }
     }
 
+    private fun startListeningStokHijab() {
+        stokHijabListener?.remove()
+        stokHijabListener = stokHijabRepo.listenToStokHijab(
+            onError = { e ->
+                Timber.e(e, "Gagal listener stok hijab")
+                _error.value = e.message
+            }
+        ) { stok ->
+            _stokHijabList.value = stok
+        }
+    }
+
+    fun loadPendingRejects() {
+        rejectListener?.remove()
+        rejectListener = rejectRepo.listenToPendingRejects(
+            onError = { e -> Timber.e(e, "Gagal listener reject pending") }
+        ) { items ->
+            _rejectItems.value = items
+        }
+    }
+
+    fun resolveReject(
+        reject: RejectItem,
+        aksi: String,
+        jumlah: Int,
+        catatan: String?,
+        uid: String,
+        nama: String,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            rejectRepo.resolveRejectItem(
+                rejectItemId = reject.id,
+                aksi = aksi,
+                jumlah = jumlah,
+                uid = uid,
+                nama = nama,
+                catatan = catatan,
+                batchIdFallback = reject.batch_id
+            )
+                .onSuccess { onResult(true) }
+                .onFailure { e ->
+                    Timber.e(e, "Gagal menyelesaikan reject")
+                    _error.value = e.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
     fun batalkanCutting(
         batchId: String,
         dibatalkanOlehUid: String,
@@ -324,6 +406,39 @@ class AdminViewModel : ViewModel() {
                 }
                 .onFailure { e ->
                     Timber.e(e, "Gagal batalkan cutting")
+                    _error.value = e.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
+    fun lengkapiKainCutting(
+        batchId: String,
+        detailUkuran: List<DetailUkuran>,
+        kainDigunakan: List<KainDigunakan>,
+        updatedByUid: String,
+        updatedByNama: String,
+        catatan: String?,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            batchRepo.lengkapiKainBatchCutting(
+                batchId = batchId,
+                detailUkuran = detailUkuran,
+                kainDigunakan = kainDigunakan,
+                updatedByUid = updatedByUid,
+                updatedByNama = updatedByNama,
+                catatan = catatan
+            )
+                .onSuccess {
+                    loadBatchSelesai()
+                    loadStokKain()
+                    onResult(true)
+                }
+                .onFailure { e ->
+                    Timber.e(e, "Gagal lengkapi kain cutting")
                     _error.value = e.message
                     onResult(false)
                 }
@@ -361,9 +476,33 @@ class AdminViewModel : ViewModel() {
 
     fun clearError() { _error.value = null }
 
+    fun catatBarangKeluar(
+        barangKeluar: BarangKeluar,
+        stokIdPerUkuran: Map<String, String>,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isSubmitting.value = true
+            barangJadiRepo.catatBarangKeluar(barangKeluar, stokIdPerUkuran)
+                .onSuccess {
+                    loadStok()
+                    loadStokHijab()
+                    onResult(true)
+                }
+                .onFailure {
+                    Timber.e(it, "Gagal catat barang keluar")
+                    _error.value = it.message
+                    onResult(false)
+                }
+            _isSubmitting.value = false
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         stokListener?.remove()
         batchSelesaiListener?.remove()
+        rejectListener?.remove()
+        stokHijabListener?.remove()
     }
 }
