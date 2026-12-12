@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
+import com.yoki.zarqaproduction.data.model.kode
 import com.yoki.zarqaproduction.ui.common.ZqCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +133,7 @@ fun PembagianKainCuttingTab(
                         OutlinedTextField(
                             value = selectedBatch?.let { batch ->
                                 val cuttingName = batch.penugasan?.cutting?.nama?.takeIf { it.isNotBlank() } ?: "Belum ditugaskan"
-                                "${batch.nama_model} - ${batch.nama_warna.orEmpty()} - $cuttingName"
+                                "${batch.kode()} - ${batch.nama_model} - ${batch.nama_warna.orEmpty()} - $cuttingName"
                             }.orEmpty(),
                             onValueChange = {},
                             readOnly = true,
@@ -151,6 +152,7 @@ fun PembagianKainCuttingTab(
                                     text = {                                        Column {
                                             val cuttingName = batch.penugasan?.cutting?.nama?.takeIf { it.isNotBlank() } ?: "Belum ditugaskan"
                                             Text(batch.nama_model, fontWeight = FontWeight.SemiBold)
+                                            Text(batch.kode(), fontSize = 12.sp)
                                             Text("${batch.nama_warna.orEmpty()} - ${batch.detail_ukuran.firstOrNull()?.ukuran.orEmpty()}", fontSize = 12.sp)
                                             Text("Cutting: $cuttingName", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
                                         }

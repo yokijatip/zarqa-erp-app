@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.worker.cutting
 
+import com.yoki.zarqaproduction.data.model.kode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.yoki.zarqaproduction.ui.common.WorkerTopBar
@@ -196,7 +197,7 @@ fun CuttingScreen(
         AlertDialog(
             onDismissRequest = { batchToStart = null },
             title = { Text("Mulai Cutting") },
-            text = { Text("Mulai proses cutting untuk ${batch.nama_model}?") },
+            text = { Text("Mulai proses cutting untuk ${batch.nama_model} (${batch.kode()})?") },
             confirmButton = {
                 TextButton(enabled = batch.id !in processingBatchIds, onClick = {
                     batchToStart = null
@@ -237,7 +238,7 @@ fun CuttingScreen(
                     style = MaterialTheme.typography.titleMedium
                 )
                 Text(
-                    text = "${batch.nama_model} · $pcsBatas pcs",
+                    text = "${batch.kode()} · $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

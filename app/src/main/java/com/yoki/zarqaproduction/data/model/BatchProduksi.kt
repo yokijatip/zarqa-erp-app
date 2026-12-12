@@ -4,6 +4,7 @@ import com.google.firebase.Timestamp
 
 data class BatchProduksi(
     val id: String = "",
+    val kode_batch: String? = null,
     val jenis_produk: String = "baju",
     val model_id: String = "",
     val model_hijab_id: String? = null,

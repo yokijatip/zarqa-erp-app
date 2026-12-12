@@ -1,5 +1,8 @@
 package com.yoki.zarqaproduction.data.repository
 
+import com.yoki.zarqaproduction.data.model.kode
+import com.yoki.zarqaproduction.data.model.kodeDasar
+import java.util.Date
 import com.yoki.zarqaproduction.data.LiveCache
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
@@ -30,6 +33,22 @@ class BatchRepository {
             .groupBy { it.ukuran }
             .map { (ukuran, values) -> DetailUkuran(ukuran, values.sumOf { it.jumlah_pcs }) }
             .sortedBy { ukuranOrderIndex(it.ukuran) }
+
+    /** Tambah nomor urut kalau ID yang sama sudah dipakai batch lain (sama dengan web). */
+    private suspend fun kodeUnik(dasar: String): String {
+        val terpakai = firestore.collection("batch_produksi")
+            .whereGreaterThanOrEqualTo("kode_batch", dasar)
+            .whereLessThanOrEqualTo("kode_batch", dasar + "\uf8ff")
+            .get()
+            .await()
+            .documents
+            .mapNotNull { it.getString("kode_batch") }
+            .toSet()
+        var kode = dasar
+        var n = 2
+        while (kode in terpakai) kode = "$dasar-${n++}"
+        return kode
+    }
 
     private fun transaksiBahanBakuPayload(
         nominal: Double,
@@ -146,7 +165,9 @@ class BatchRepository {
         val batchRef = firestore.collection("batch_produksi").document()
         val kainList = kainDigunakan.filter { it.jumlah_dipakai > 0.0 }
         val siapCutting = totalPcs > 0 && kainList.isNotEmpty()
+        val kodeBatch = kodeUnik(kodeDasar(model.nama_model, warnaNama, false, detailUkuranKanonis, Date()))
         val data = mutableMapOf<String, Any?>(
+            "kode_batch" to kodeBatch,
             "model_id" to model.id,
             "nama_model" to model.nama_model,
             "detail_ukuran" to detailUkuranKanonis.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
@@ -530,6 +551,9 @@ class BatchRepository {
         }
 
         val childRef = firestore.collection("batch_produksi").document()
+        val kodeBatch = kodeUnik(
+            kodeDasar(cuttingBatch.nama_model, cuttingBatch.nama_warna, false, detailDipakai, Date())
+        )
         firestore.runTransaction { transaction ->
             val latestSnap = transaction.get(cuttingRef)
             val latest = latestSnap.toBatchProduksi()
@@ -574,6 +598,7 @@ class BatchRepository {
             penugasan["jahit"] = mapOf("uid" to pekerjaJahit.uid, "nama" to pekerjaJahit.nama)
 
             val childData = mutableMapOf<String, Any?>(
+                "kode_batch" to kodeBatch,
                 "model_id" to latest.model_id,
                 "nama_model" to latest.nama_model,
                 "detail_ukuran" to detailDipakai.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
@@ -635,6 +660,9 @@ class BatchRepository {
         val cuttingRef = firestore.collection("batch_produksi").document(cuttingBatch.id)
         val potonganRef = potonganDoc.reference
         val childRef = firestore.collection("batch_produksi").document()
+        val kodeBatch = kodeUnik(
+            kodeDasar(cuttingBatch.nama_model, cuttingBatch.nama_warna, true, emptyList(), Date())
+        )
 
         firestore.runTransaction { transaction ->
             val latest = transaction.get(cuttingRef).toBatchProduksi()
@@ -663,6 +691,7 @@ class BatchRepository {
                 penugasan["cutting"] = mapOf("uid" to worker.uid, "nama" to worker.nama)
             }
             val childData = mutableMapOf<String, Any?>(
+                "kode_batch" to kodeBatch,
                 "jenis_produk" to "hijab",
                 "model_id" to latest.model_id,
                 "model_hijab_id" to modelHijabId,
@@ -1467,6 +1496,10 @@ class BatchRepository {
         val sourceRiwayatRef = ref.collection("riwayat_proses").document()
         val childRiwayatRef = childRef.collection("riwayat_proses").document()
         var createdChildId: String? = null
+        val induk = ref.get().await().toBatchProduksi()
+            ?: throw IllegalStateException("Batch tidak ditemukan")
+        // Pecahan setoran mendapat ID induk + nomor urut.
+        val kodeAnak = kodeUnik(induk.kode())
 
         firestore.runTransaction { transaction ->
             val snap = transaction.get(ref)
@@ -1508,6 +1541,7 @@ class BatchRepository {
             }
 
             transaction.update(ref, mapOf(
+                "kode_batch" to batch.kode(),
                 "detail_ukuran" to remainingDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },
                 "pcs_saat_ini" to totalRemaining,
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -1532,6 +1566,7 @@ class BatchRepository {
 
             if (totalBerhasil > 0) {
                 val childData = mutableMapOf<String, Any?>(
+                    "kode_batch" to kodeAnak,
                     "model_id" to batch.model_id,
                     "nama_model" to batch.nama_model,
                     "detail_ukuran" to childDetail.map { mapOf("ukuran" to it.ukuran, "jumlah_pcs" to it.jumlah_pcs) },

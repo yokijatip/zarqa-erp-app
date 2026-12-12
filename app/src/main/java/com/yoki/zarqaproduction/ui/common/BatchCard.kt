@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.common
 
+import com.yoki.zarqaproduction.data.model.kode
 import com.yoki.zarqaproduction.ui.theme.zqIndigoCard
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.heightIn
@@ -47,6 +48,7 @@ fun BatchCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(batch.nama_model, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(batch.kode(), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     WarnaChip(
                         namaWarna = batch.nama_warna,
                         kodeHexWarna = batch.kode_hex_warna,

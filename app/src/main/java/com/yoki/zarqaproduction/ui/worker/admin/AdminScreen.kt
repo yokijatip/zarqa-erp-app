@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
+import com.yoki.zarqaproduction.data.model.kode
 import com.yoki.zarqaproduction.ui.common.ZqCard
 import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import android.content.Context
@@ -583,7 +584,7 @@ private fun SiapSteamTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    batch.nama_model,
+                                    "${batch.nama_model}\n${batch.kode()}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f)
@@ -3002,6 +3003,7 @@ private fun RekapCuttingTab(
                                 Row(verticalAlignment = Alignment.Top) {
                                     Column(Modifier.weight(1.1f)) {
                                         Text(batch.nama_model, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(batch.kode(), fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                         Text(batch.nama_warna ?: "-", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     Text(batchJenisKainText(batch), Modifier.weight(1f), fontSize = 11.sp)
@@ -3161,7 +3163,7 @@ private fun HasilCuttingTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    batch.nama_model,
+                                    "${batch.nama_model}\n${batch.kode()}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.weight(1f)

@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.ui.worker.jahit
 
+import com.yoki.zarqaproduction.data.model.kode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import com.yoki.zarqaproduction.ui.common.WorkerTopBar
@@ -193,7 +194,7 @@ fun JahitScreen(
         AlertDialog(
             onDismissRequest = { batchToStart = null },
             title = { Text("Mulai Jahit") },
-            text = { Text("Mulai proses jahit untuk ${batch.nama_model}?") },
+            text = { Text("Mulai proses jahit untuk ${batch.nama_model} (${batch.kode()})?") },
             confirmButton = {
                 TextButton(enabled = batch.id !in processingBatchIds, onClick = {
                     batchToStart = null
@@ -242,7 +243,7 @@ fun JahitScreen(
             Column(modifier = Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
                 Text("Laporan Hasil Jahit", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "${batch.nama_model} · Sisa $pcsBatas pcs",
+                    "${batch.kode()} · Sisa $pcsBatas pcs",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
