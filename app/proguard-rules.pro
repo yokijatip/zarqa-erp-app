@@ -24,3 +24,7 @@
 # Amazon AppStore SDK
 -keep class com.amazon.** { *; }
 -dontwarn com.amazon.**
+
+# WorkManager (dibawa AdMob) membuat database Room lewat refleksi. Tanpa aturan
+# ini R8 membuang konstruktornya dan aplikasi release menutup saat dibuka.
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
