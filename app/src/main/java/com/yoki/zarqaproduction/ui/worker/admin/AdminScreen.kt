@@ -1,12 +1,15 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
 import com.yoki.zarqaproduction.data.model.kode
+import com.yoki.zarqaproduction.data.model.namaDenganWarna
 import com.yoki.zarqaproduction.ui.common.ZqCard
 import com.yoki.zarqaproduction.ui.common.WorkerTopBar
 import android.content.Context
 import android.content.Intent
 import android.graphics.Paint
 import android.graphics.pdf.PdfDocument
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,6 +45,7 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -273,13 +277,14 @@ fun AdminScreen(
                                 }
                             }
                         },
-                        onRestock = { kain, jumlah, catatan, supplier, harga ->
+                        onRestock = { kain, jumlah, catatan, supplier, harga, catatPembelian ->
                             viewModel.restockKain(
                                 kain.id,
                                 jumlah,
                                 catatan,
                                 supplier,
                                 harga,
+                                catatPembelian,
                                 userProfile.uid,
                                 userProfile.name.ifBlank { "Admin Gudang" }
                             ) { success ->
@@ -834,7 +839,7 @@ private fun StokKainTab(
     isSubmitting: Boolean,
     onRefresh: () -> Unit,
     onTambah: (MasterKain, Warna?, String, Double, Double?, String?) -> Unit,
-    onRestock: (StokKain, Double, String?, String?, Double?) -> Unit,
+    onRestock: (StokKain, Double, String?, String?, Double?, Boolean) -> Unit,
     onKurangi: (StokKain, Double, String?) -> Unit,
     onLoadRiwayat: (String) -> Unit
 ) {
@@ -995,8 +1000,8 @@ private fun StokKainTab(
             isSubmitting = isSubmitting,
             showSupplier = true,
             onDismiss = { restockKain = null },
-            onSubmit = { jumlah, catatan, supplier, harga ->
-                onRestock(kain, jumlah, catatan, supplier, harga)
+            onSubmit = { jumlah, catatan, supplier, harga, catatPembelian ->
+                onRestock(kain, jumlah, catatan, supplier, harga, catatPembelian)
                 restockKain = null
             }
         )
@@ -1008,7 +1013,7 @@ private fun StokKainTab(
             isSubmitting = isSubmitting,
             showSupplier = false,
             onDismiss = { kurangiKain = null },
-            onSubmit = { jumlah, catatan, _, _ ->
+            onSubmit = { jumlah, catatan, _, _, _ ->
                 onKurangi(kain, jumlah, catatan)
                 kurangiKain = null
             }
@@ -1167,8 +1172,9 @@ private fun MutasiKainDialog(
     isSubmitting: Boolean,
     showSupplier: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (Double, String?, String?, Double?) -> Unit
+    onSubmit: (Double, String?, String?, Double?, Boolean) -> Unit
 ) {
+    var catatPembelian by rememberSaveable { mutableStateOf(true) }
     var jumlah by rememberSaveable { mutableStateOf("") }
     var catatan by rememberSaveable { mutableStateOf("") }
     var supplier by rememberSaveable { mutableStateOf("") }
@@ -1185,13 +1191,20 @@ private fun MutasiKainDialog(
                 if (showSupplier) {
                     OutlinedTextField(value = supplier, onValueChange = { supplier = it }, label = { Text("Supplier") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = harga, onValueChange = { harga = it }, label = { Text("Harga/unit") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().toggleable(value = catatPembelian, role = Role.Checkbox, onValueChange = { catatPembelian = it })
+                    ) {
+                        Checkbox(checked = catatPembelian, onCheckedChange = null)
+                        Text("Catat sebagai pembelian (kas berkurang)", modifier = Modifier.padding(start = 8.dp))
+                    }
                 }
                 OutlinedTextField(value = catatan, onValueChange = { catatan = it }, label = { Text("Catatan") }, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(jumlahDouble, catatan.ifBlank { null }, supplier.ifBlank { null }, harga.toDoubleOrNull()) },
+                onClick = { onSubmit(jumlahDouble, catatan.ifBlank { null }, supplier.ifBlank { null }, harga.toDoubleOrNull(), catatPembelian) },
                 enabled = !isSubmitting && jumlahDouble > 0.0
             ) { Text("Simpan") }
         },
@@ -2478,7 +2491,7 @@ private fun OrderCuttingTab(
                     }
                     KainDigunakan(
                         kain_id = kain.id,
-                        nama_kain = kain.nama_kain,
+                        nama_kain = kain.namaDenganWarna(),
                         satuan = kain.satuan,
                     jumlah_dipakai = jumlah
                     )

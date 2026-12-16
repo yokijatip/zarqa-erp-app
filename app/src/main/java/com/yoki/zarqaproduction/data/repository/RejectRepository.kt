@@ -84,7 +84,15 @@ class RejectRepository {
             ?.copy(id = initialRejectSnap.id)
             ?: throw IllegalStateException("Data reject tidak valid")
         val ukuran = canonicalUkuran(initialReject.ukuran)
-        val stokRef = if (aksi == "diperbaiki") {
+        val hijab = initialReject.jenis_produk == "hijab"
+        val stokHijabRef = if (aksi == "diperbaiki" && hijab) {
+            firestore.collection("stok_hijab").document(
+                initialReject.stok_hijab_id ?: throw IllegalStateException("Stok hijab reject tidak diketahui")
+            )
+        } else {
+            null
+        }
+        val stokRef = if (aksi == "diperbaiki" && !hijab) {
             val candidates = firestore.collection("stok_barang_jadi")
                 .whereEqualTo("model_id", initialReject.model_id)
                 .get()
@@ -137,6 +145,10 @@ class RejectRepository {
             if (reject.batch_id.isBlank() && !batchIdFallback.isNullOrBlank()) {
                 rejectUpdate["batch_id"] = batchIdFallback
             }
+            // Semua baca harus sebelum tulis.
+            val hijabSnap = stokHijabRef?.let { transaction.get(it) }
+            val jadiSnap = stokRef?.let { transaction.get(it) }
+
             transaction.update(rejectRef, rejectUpdate)
 
             val resolusiData = mutableMapOf<String, Any>(
@@ -149,9 +161,37 @@ class RejectRepository {
             if (!catatan.isNullOrBlank()) resolusiData["catatan"] = catatan.trim()
             transaction.set(resolusiRef, resolusiData)
 
+            // Hijab yang diperbaiki kembali ke Stok Hijab, bukan barang jadi.
+            if (fixed && stokHijabRef != null && hijabSnap != null) {
+                val sebelum = number(hijabSnap.get("stok_tersedia"))
+                val data = mutableMapOf<String, Any?>(
+                    "model_hijab_id" to reject.model_hijab_id,
+                    "nama_hijab" to reject.nama_model,
+                    "satuan" to "pcs",
+                    "stok_tersedia" to sebelum + jumlah,
+                    "total_masuk" to number(hijabSnap.get("total_masuk")) + jumlah,
+                    "total_keluar" to number(hijabSnap.get("total_keluar")),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                reject.warna_id?.let { data["warna_id"] = it }
+                reject.nama_warna?.let { data["nama_warna"] = it }
+                reject.kode_hex_warna?.let { data["kode_hex_warna"] = it }
+                if (hijabSnap.exists()) transaction.update(stokHijabRef, data) else transaction.set(stokHijabRef, data)
+                transaction.set(stokHijabRef.collection("riwayat").document(), mapOf(
+                    "tipe" to "reject_diperbaiki",
+                    "jumlah" to jumlah,
+                    "stok_sebelum" to sebelum,
+                    "stok_sesudah" to sebelum + jumlah,
+                    "batch_id" to resolvedBatchId,
+                    "catatan" to (catatan?.trim()?.takeIf { it.isNotBlank() } ?: "Reject hijab diperbaiki"),
+                    "timestamp" to FieldValue.serverTimestamp()
+                ))
+                return@runTransaction
+            }
+
             if (!fixed || stokRef == null) return@runTransaction
 
-            val stokSnap = transaction.get(stokRef)
+            val stokSnap = jadiSnap ?: return@runTransaction
             val stok = if (stokSnap.exists()) {
                 stokSnap.toObject(StokBarangJadi::class.java) ?: StokBarangJadi()
             } else {
@@ -200,7 +240,7 @@ class RejectRepository {
                 "stok_sebelum" to stokSebelum,
                 "stok_sesudah" to stokSesudah,
                 "catatan" to (catatan?.trim()?.takeIf { it.isNotBlank() }
-                    ?: "Reject diperbaiki dari proses ${reject.asal_proses}"),
+                    ?: "Reject diperbaiki dari proses ${reject.asal_proses.substringBefore('_').lowercase()}"),
                 "dicatat_oleh_uid" to uid,
                 "dicatat_oleh_nama" to nama,
                 "timestamp" to FieldValue.serverTimestamp()
@@ -222,7 +262,11 @@ class RejectRepository {
         if (lot.batch_id.isBlank()) return existing
         val result = existing.toMutableList()
         val last = result.lastOrNull()
-        if (last?.batch_id == lot.batch_id) {
+        if (last?.batch_id == lot.batch_id &&
+            last.penugasan?.cutting?.uid == lot.penugasan?.cutting?.uid &&
+            last.penugasan?.jahit?.uid == lot.penugasan?.jahit?.uid &&
+            last.penugasan?.steam?.uid == lot.penugasan?.steam?.uid
+        ) {
             result[result.lastIndex] = last.copy(jumlah_pcs = last.jumlah_pcs + lot.jumlah_pcs)
         } else {
             result += lot

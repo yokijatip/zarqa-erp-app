@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.repository.AksesDitolakException
 import com.yoki.zarqaproduction.data.repository.AuthRepository
 import com.yoki.zarqaproduction.util.AppAnalytics
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,6 +73,7 @@ class LoginViewModel : ViewModel() {
     }
 
     private fun mapError(e: Throwable): String = when (e) {
+        is AksesDitolakException                   -> e.message.orEmpty()
         is FirebaseAuthInvalidCredentialsException -> "Email atau password salah"
         is FirebaseAuthInvalidUserException        -> "Email atau password salah"
         else -> if (e.message?.contains("network", ignoreCase = true) == true)

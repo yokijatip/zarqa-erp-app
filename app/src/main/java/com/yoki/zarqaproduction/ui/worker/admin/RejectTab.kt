@@ -77,7 +77,7 @@ fun RejectTab(
                             Text(
                                 listOfNotNull(
                                     reject.nama_warna,
-                                    reject.ukuran.takeIf { it.isNotBlank() },
+                                    reject.ukuran.takeIf { it.isNotBlank() } ?: "Hijab".takeIf { reject.jenis_produk == "hijab" },
                                     "Dari ${reject.asal_proses}"
                                 ).joinToString(" · "),
                                 fontSize = 12.sp
@@ -128,7 +128,7 @@ private fun RejectResolveDialog(
         title = { Text("Selesaikan Reject") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${reject.nama_model} · ${reject.ukuran.ifBlank { "Tanpa ukuran" }}")
+                Text("${reject.nama_model} · ${reject.ukuran.ifBlank { if (reject.jenis_produk == "hijab") "Hijab" else "Tanpa ukuran" }}")
                 Text("Sisa yang belum diselesaikan: $sisa pcs", fontSize = 12.sp)
                 OutlinedTextField(
                     value = jumlahText,

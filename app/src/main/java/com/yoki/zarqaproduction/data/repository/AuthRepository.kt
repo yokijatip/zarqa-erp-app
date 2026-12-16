@@ -7,9 +7,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.UserProfile
+import com.yoki.zarqaproduction.data.model.alasanAksesDitolak
 import com.yoki.zarqaproduction.data.model.normalizeUserRole
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
+
+/** Penolakan dari aturan akun; pesannya ditampilkan apa adanya. */
+class AksesDitolakException(message: String) : Exception(message)
 
 class AuthRepository {
 
@@ -23,6 +27,10 @@ class AuthRepository {
             val result = auth.signInWithEmailAndPassword(email, password).await()
             val uid = result.user?.uid ?: return Result.failure(Exception("UID tidak ditemukan"))
             val profile = getUserProfile(uid)
+            profile.alasanAksesDitolak()?.let {
+                auth.signOut()
+                return Result.failure(AksesDitolakException(it))
+            }
             Result.success(profile)
         } catch (e: Exception) {
             Timber.e(e, "Login gagal")

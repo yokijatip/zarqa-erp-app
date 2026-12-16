@@ -84,18 +84,17 @@ class HasilKerjaRepository {
                 doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id)
             }.associateBy { it.id }
 
-            val modelIds = batchMap.values.map { it.model_id }.filter { it.isNotBlank() }.distinct()
-            val tarifMap: Map<String, Triple<Double, Double, Double>> = if (modelIds.isNotEmpty()) {
-                LiveCache.get(firestore.collection("model_baju")).documents
-                    .filter { it.id in modelIds }
-                    .associate { doc ->
-                        doc.id to Triple(
-                            doc.numberOrZero("tarif_cutting"),
-                            doc.numberOrZero("tarif_jahit"),
-                            doc.numberOrZero("tarif_steam")
-                        )
-                    }
-            } else emptyMap()
+            // ID dokumen model baju dan hijab unik, jadi satu peta cukup.
+            val tarifMap: Map<String, Triple<Double, Double, Double>> =
+                listOf("model_baju", "model_hijab").flatMap { koleksi ->
+                    LiveCache.get(firestore.collection(koleksi)).documents
+                }.associate { doc ->
+                    doc.id to Triple(
+                        doc.numberOrZero("tarif_cutting"),
+                        doc.numberOrZero("tarif_jahit"),
+                        doc.numberOrZero("tarif_steam")
+                    )
+                }
 
             val entries = filteredDocs.mapNotNull { doc ->
                 val batchId = doc.reference.parent.parent?.id ?: return@mapNotNull null
@@ -141,7 +140,7 @@ class HasilKerjaRepository {
                     .ifEmpty { batch?.detail_ukuran.orEmpty() }
                 val detailReject = doc.getDetailUkuran("detail_reject")
                     .ifEmpty { doc.getDetailUkuran("detail_reject_ukuran") }
-                val tarif = batch?.model_id?.let { modelId ->
+                val tarif = batch?.let { it.model_id.ifBlank { it.model_hijab_id.orEmpty() } }?.let { modelId ->
                     val rates = tarifMap[modelId] ?: Triple(0.0, 0.0, 0.0)
                     when (doc.getString("status_ke") ?: "") {
                         "CUTTING_DONE" -> rates.first
@@ -205,12 +204,75 @@ class HasilKerjaRepository {
                     )
                 }
 
-            (entries + standaloneSteamEntries)
+            val rejectEntries = getRejectDiperbaiki(uid, startMs, endMs, tarifMap)
+
+            (entries + standaloneSteamEntries + rejectEntries)
                 .sortedByDescending { it.timestamp?.seconds }
                 .let { allEntries -> Result.success(allEntries) }
         } catch (e: Exception) {
             android.util.Log.e("HasilKerja", "ERROR: ${e.javaClass.simpleName}: ${e.message}", e)
             Result.failure(e)
+        }
+    }
+
+    /**
+     * Pcs reject yang berhasil diperbaiki ikut dibayar, sama dengan penggajian web:
+     * reject jahit ke penjahit batch, reject steam ke pencatatnya.
+     */
+    private suspend fun getRejectDiperbaiki(
+        uid: String,
+        startMs: Long,
+        endMs: Long,
+        tarifMap: Map<String, Triple<Double, Double, Double>>
+    ): List<HasilKerjaEntry> {
+        val batchJahit = LiveCache.get(
+            firestore.collection("batch_produksi").whereEqualTo("penugasan.jahit.uid", uid)
+        ).documents.map { it.id }.toSet()
+
+        return LiveCache.get(firestore.collection("reject_items")).documents.flatMap { reject ->
+            val batchId = reject.getString("batch_id") ?: return@flatMap emptyList()
+            val asal = reject.getString("asal_proses") ?: ""
+            val jahit = asal.startsWith("JAHIT") && batchId in batchJahit
+            val steam = asal.startsWith("STEAM") && reject.getString("dicatat_oleh_uid") == uid
+            if (!jahit && !steam) return@flatMap emptyList()
+
+            val diperbaiki = LiveCache.get(reject.reference.collection("riwayat_resolusi")).documents
+                .filter { it.getString("aksi") == "diperbaiki" }
+                .filter { (it.getTimestamp("timestamp")?.toDate()?.time ?: 0L) in startMs..endMs }
+            if (diperbaiki.isEmpty()) return@flatMap emptyList()
+
+            val batch = firestore.collection("batch_produksi").document(batchId).get().await()
+                .let { doc -> doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id) }
+                ?: return@flatMap emptyList()
+            val rates = tarifMap[batch.model_id.ifBlank { batch.model_hijab_id.orEmpty() }]
+            val tarif = (if (jahit) rates?.second else rates?.third) ?: 0.0
+            val tahap = if (jahit) "JAHIT_DONE" else "STEAM_DONE"
+
+            diperbaiki.mapNotNull { resolusi ->
+                val pcs = resolusi.numberOrZero("jumlah").toInt()
+                if (pcs <= 0) return@mapNotNull null
+                HasilKerjaEntry(
+                    batchId         = batchId,
+                    namaModel       = batch.nama_model,
+                    namaWarna       = batch.nama_warna,
+                    kodeHexWarna    = batch.kode_hex_warna,
+                    kodeHexList     = batch.kode_hex_list,
+                    statusDari      = "REJECT_DIPERBAIKI",
+                    statusKe        = tahap,
+                    pcsBerhasil     = pcs,
+                    pcsReject       = 0,
+                    detailUkuran    = listOf(
+                        DetailUkuran(ukuran = canonicalUkuran(reject.getString("ukuran") ?: "All Size"), jumlah_pcs = pcs)
+                    ),
+                    detailReject    = emptyList(),
+                    tarifPerPcs     = tarif,
+                    namaCutting     = batch.penugasan?.cutting?.nama,
+                    namaJahit       = batch.penugasan?.jahit?.nama,
+                    namaSteam       = batch.penugasan?.steam?.nama,
+                    timestamp       = resolusi.getTimestamp("timestamp"),
+                    rejectAttribusi = null
+                )
+            }
         }
     }
 

@@ -85,6 +85,10 @@ data class StokKain(
     val catatan: String? = null
 )
 
+/** Bentuk `nama_kain` di `kain_digunakan`, sama dengan web: "Toyobo (Hitam)". */
+fun StokKain.namaDenganWarna(): String =
+    if (nama_warna.isNullOrBlank()) nama_kain else "$nama_kain ($nama_warna)"
+
 data class RiwayatStokKain(
     val id: String = "",
     val tipe: String = "",
@@ -111,6 +115,10 @@ data class RejectItem(
     val nama_warna: String? = null,
     val kode_hex_warna: String? = null,
     val ukuran: String = "",
+    val jenis_produk: String? = null,
+    val model_hijab_id: String? = null,
+    val stok_hijab_id: String? = null,
+    val warna_id: String? = null,
     val jumlah: Int = 0,
     val jumlah_diperbaiki: Int = 0,
     val jumlah_gagal: Int = 0,

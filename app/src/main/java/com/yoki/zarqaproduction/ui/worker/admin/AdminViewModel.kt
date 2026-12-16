@@ -260,13 +260,14 @@ class AdminViewModel : ViewModel() {
         catatan: String?,
         supplier: String?,
         hargaPerUnit: Double?,
+        catatPembelian: Boolean,
         dibuatOlehUid: String,
         dibuatOlehNama: String,
         onResult: (Boolean) -> Unit
     ) {
         viewModelScope.launch {
             _isSubmitting.value = true
-            batchRepo.restockKain(id, jumlah, catatan, supplier, hargaPerUnit, dibuatOlehUid, dibuatOlehNama)
+            batchRepo.restockKain(id, jumlah, catatan, supplier, hargaPerUnit, catatPembelian, dibuatOlehUid, dibuatOlehNama)
                 .onSuccess {
                     loadStokKain()
                     onResult(true)

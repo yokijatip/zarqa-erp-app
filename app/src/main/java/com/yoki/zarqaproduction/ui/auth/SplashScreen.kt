@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.yoki.zarqaproduction.data.model.alasanAksesDitolak
 import com.yoki.zarqaproduction.data.repository.AuthRepository
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
 import kotlinx.coroutines.delay
@@ -24,8 +25,8 @@ fun SplashScreen(navController: NavController) {
     LaunchedEffect(Unit) {
         delay(1500)
         val currentUser = Firebase.auth.currentUser
-        if (currentUser != null) {
-            val profile = repository.getUserProfile(currentUser.uid)
+        val profile = currentUser?.let { repository.getUserProfile(it.uid) }
+        if (profile != null && profile.alasanAksesDitolak() == null) {
             val intent = Intent(context, WorkerActivity::class.java).apply {
                 putExtra("USER_ROLE", profile.role)
                 putExtra("USER_NAME", profile.name)
@@ -34,6 +35,7 @@ fun SplashScreen(navController: NavController) {
             context.startActivity(intent)
             (context as? AuthActivity)?.finish()
         } else {
+            if (profile != null) repository.logout()
             navController.navigate("login") {
                 popUpTo("splash") { inclusive = true }
             }

@@ -1,5 +1,7 @@
 package com.yoki.zarqaproduction.data.repository
 
+import java.util.Date
+import java.util.Calendar
 import com.google.firebase.Firebase
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.ListenerRegistration
@@ -44,6 +46,22 @@ class BarangJadiRepository {
         })
     }.onFailure { Timber.e(it, "Gagal mengambil stok barang jadi") }
 
+    /** Sama dengan web: hari sampai tanggal tutup buku sudah terkunci. */
+    private suspend fun pastikanBelumTutupBuku() {
+        val tahun = Calendar.getInstance().get(Calendar.YEAR)
+        val terakhir = firestore.collection("tutup_buku_keuangan").whereGreaterThanOrEqualTo("tahun", tahun)
+            .get().await().documents
+            .mapNotNull { it.getTimestamp("tanggal_tutup")?.toDate() }
+            .maxOrNull() ?: return
+        val batas = Calendar.getInstance().apply {
+            time = terakhir
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+        }
+        check(Date().after(batas.time)) { "Pembukuan sampai hari ini sudah ditutup. Barang keluar belum bisa dicatat." }
+    }
+
     /** Catat pengiriman dan konsumsi stok baju/add-on hijab secara atomik. */
     suspend fun catatBarangKeluar(
         barangKeluar: BarangKeluar,
@@ -54,6 +72,7 @@ class BarangJadiRepository {
         val isHijab = barangKeluar.jenis_produk == "hijab"
         val requestedTotal = if (isHijab) barangKeluar.total_pcs else details.sumOf { it.jumlah_pcs }
         if (requestedTotal <= 0) throw IllegalArgumentException("Jumlah barang keluar belum diisi")
+        pastikanBelumTutupBuku()
 
         // Form Android dapat menampilkan model yang belum memiliki stok. Resolve ID
         // yang tersedia, tetapi biarkan referensi kosong agar kuantitas masuk pending.

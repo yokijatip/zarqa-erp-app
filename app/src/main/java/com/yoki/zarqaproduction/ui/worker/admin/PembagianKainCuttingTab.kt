@@ -1,6 +1,7 @@
 package com.yoki.zarqaproduction.ui.worker.admin
 
 import com.yoki.zarqaproduction.data.model.kode
+import com.yoki.zarqaproduction.data.model.namaDenganWarna
 import com.yoki.zarqaproduction.ui.common.ZqCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -240,7 +241,7 @@ fun PembagianKainCuttingTab(
                                 formError = "Stok ${kain.nama_kain} ${kain.nama_warna.orEmpty()} tidak cukup"
                                 return@Button
                             }
-                            KainDigunakan(kain.id, kain.nama_kain, kain.satuan, jumlah)
+                            KainDigunakan(kain.id, kain.namaDenganWarna(), kain.satuan, jumlah)
                         }
                         onSubmit(
                             selectedBatch,
