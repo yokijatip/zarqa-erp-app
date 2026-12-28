@@ -13,7 +13,7 @@ Ini adalah pasangan dari **Zarqa ERP Web** di `C:\Dev\Web\zarqa-erp-web` (Svelte
 ## Perintah
 
 ```powershell
-.\gradlew.bat assembleDebug      # build debug
+.\gradlew.bat assembleDebug      # build debug ("Zarqa UJI", database development)
 .\gradlew.bat installDebug       # pasang ke device/emulator
 .\gradlew.bat test               # unit test (app/src/test) — baru berisi contoh bawaan
 .\gradlew.bat connectedAndroidTest  # instrumented test — baru berisi contoh bawaan
@@ -21,6 +21,7 @@ Ini adalah pasangan dari **Zarqa ERP Web** di `C:\Dev\Web\zarqa-erp-web` (Svelte
 ```
 
 - Build **release** gagal bila `local.properties` belum berisi `ADMOB_APP_ID`, `ADMOB_BANNER_WORKER_ID`, `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. `local.properties` tidak di-commit. Jangan mencetak atau meng-commit nilainya.
+- Build **debug** = aplikasi "Zarqa UJI" (`com.yoki.zarqaproduction.uji`, `app/src/debug/google-services.json`) dan memakai database development. Build **release** memakai database production.
 - Build debug memakai ID iklan sampel Google kecuali `ADMOB_USE_REAL_ADS_IN_DEBUG=true`.
 - `minSdk 28`, `targetSdk/compileSdk 36`, ABI hanya `arm64-v8a`, release memakai `isMinifyEnabled = true` (cek `proguard-rules.pro` bila menambah model/refleksi).
 - `app/` berisi `google-services.json` dan `google-services-development.json` (Firebase project yang sama dengan web). `upload-keystore.jks` juga ada di `app/` — jangan di-commit.
@@ -40,7 +41,8 @@ ui/worker/
   WorkerRouter.kt            memilih screen berdasarkan role + overlay Notifikasi & Hasil Kerja + banner iklan
   RoleHomeScreen.kt          fallback untuk role tanpa screen kerja
   cutting/ jahit/ steam/     Screen + ViewModel per divisi
-  admin/                     AdminScreen (5 tab), AdminViewModel, PembagianKainCuttingTab, RejectTab
+  admin/                     AdminScreen (6 tab), AdminViewModel, PembagianKainCuttingTab, RejectTab
+  scan/                      tab Scan (scanner OTG = keyboard, ditangkap di WorkerActivity.dispatchKeyEvent). Logika di data/scan + ScanRepository, harus sama dengan `src/lib/scan` + `scan-barang.ts` di web
   hasilkerja/                riwayat & rekap pekerjaan per karyawan
   notification/              inbox notifikasi + badge belum dibaca
 ui/common/                   BatchCard, StatusChip, WarnaChip, EmptyScreen
@@ -59,7 +61,7 @@ util/                        AppAnalytics, DateFormatter, NotificationHelper, St
 | `kepala_cutting` | `CuttingScreen` — mulai cutting, setor hasil (`finishCuttingProcess` menulis `stok_potongan`) |
 | `kepala_jahit` | `JahitScreen` — mulai jahit, setor parsial (`submitJahitPartial`) atau final (`submitJahitFinal`) |
 | `kepala_steam` | `SteamScreen` — **pekerjaan Steam mandiri** (`pekerjaan_steam`, tidak menunggu batch), ringkasan belum dibayar, edit pekerjaan |
-| `admin_gudang`, `owner`, `developer` | `AdminScreen` — tab: Stok Jadi, Barang Keluar, Stok Hijab, Stok Kain, Produksi (+ pembagian kain cutting, reject) |
+| `admin_gudang`, `owner`, `developer` | `AdminScreen` — tab: Stok Jadi, Scan, Barang Keluar, Stok Hijab, Stok Kain, Produksi (+ pembagian kain cutting, reject) |
 | lainnya (`admin_hr`, `admin_keuangan`, `staff`) | `RoleHomeScreen` |
 
 Semua screen divisi punya ikon notifikasi (badge) dan akses ke Hasil Kerja. Role `kepala_*` **hanya** bisa memakai app ini — web menolak login mereka.

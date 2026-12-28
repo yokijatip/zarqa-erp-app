@@ -130,6 +130,7 @@ private fun RejectResolveDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${reject.nama_model} · ${reject.ukuran.ifBlank { if (reject.jenis_produk == "hijab") "Hijab" else "Tanpa ukuran" }}")
                 Text("Sisa yang belum diselesaikan: $sisa pcs", fontSize = 12.sp)
+                Text("Yang sudah diperbaiki masuk stok setelah labelnya di-scan masuk.", fontSize = 12.sp)
                 OutlinedTextField(
                     value = jumlahText,
                     onValueChange = { jumlahText = it; error = null },

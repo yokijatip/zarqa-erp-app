@@ -23,19 +23,3 @@ fun potongLot(lots: List<SumberCutting>, ukuran: String, jumlah: Int, sisa: Int)
         lot.copy(jumlah_pcs = diambil)
     }
 }
-
-/** Lot stok barang jadi: satu lot per tukang cutting, sisanya memakai petugas batch. */
-fun lotProduksi(batch: BatchProduksi, ukuran: String, jumlah: Int, sisa: Int): List<SumberProduksi> {
-    val potongan = potongLot(batch.sumber_cutting, ukuran, jumlah, sisa)
-    val hasil = potongan.map { lot ->
-        val cutting = lot.penugasan?.cutting
-        SumberProduksi(
-            batch_id = batch.id,
-            jumlah_pcs = lot.jumlah_pcs ?: 0,
-            penugasan = if (cutting == null) batch.penugasan
-            else (batch.penugasan ?: Penugasan()).copy(cutting = cutting)
-        )
-    }
-    val kurang = jumlah - potongan.sumOf { it.jumlah_pcs ?: 0 }
-    return if (kurang > 0) hasil + SumberProduksi(batch.id, kurang, batch.penugasan) else hasil
-}

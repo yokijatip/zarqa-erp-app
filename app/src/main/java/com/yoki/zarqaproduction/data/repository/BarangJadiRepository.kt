@@ -47,7 +47,7 @@ class BarangJadiRepository {
     }.onFailure { Timber.e(it, "Gagal mengambil stok barang jadi") }
 
     /** Sama dengan web: hari sampai tanggal tutup buku sudah terkunci. */
-    private suspend fun pastikanBelumTutupBuku() {
+    suspend fun pastikanBelumTutupBuku() {
         val tahun = Calendar.getInstance().get(Calendar.YEAR)
         val terakhir = firestore.collection("tutup_buku_keuangan").whereGreaterThanOrEqualTo("tahun", tahun)
             .get().await().documents

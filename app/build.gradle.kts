@@ -76,6 +76,8 @@ android {
 
     buildTypes {
         debug {
+            // Versi uji: database development (app/src/debug/google-services.json), bisa dipasang berdampingan.
+            applicationIdSuffix = ".uji"
             manifestPlaceholders["admobAppId"] = debugAdmobAppId
             buildConfigField(
                 "String",

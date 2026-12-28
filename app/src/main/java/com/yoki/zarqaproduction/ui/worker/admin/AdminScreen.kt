@@ -118,9 +118,12 @@ import com.yoki.zarqaproduction.ui.common.EmptyScreen
 import com.yoki.zarqaproduction.ui.common.StatusChip
 import com.yoki.zarqaproduction.ui.common.WarnaChip
 import com.yoki.zarqaproduction.ui.worker.WorkerActivity
+import com.yoki.zarqaproduction.ui.worker.scan.ScanTab
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.launch
+
+private val TAB_ADMIN = listOf("Stok Jadi", "Scan", "Barang Keluar", "Stok Hijab", "Stok Kain", "Produksi")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -153,7 +156,7 @@ fun AdminScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { 5 })
+    val pagerState = rememberPagerState(initialPage = selectedTab, pageCount = { TAB_ADMIN.size })
 
     // Pastikan listener batch-selesai aktif
     LaunchedEffect(Unit) { viewModel.loadBatchSelesai() }
@@ -189,31 +192,9 @@ fun AdminScreen(
                 containerColor = MaterialTheme.colorScheme.surface,
                 edgePadding = 8.dp
             ) {
-                Tab(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    text = { Text("Stok Jadi") }
-                )
-                Tab(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    text = { Text("Barang Keluar") }
-                )
-                Tab(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    text = { Text("Stok Hijab") }
-                )
-                Tab(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    text = { Text("Stok Kain") }
-                )
-                Tab(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    text = { Text("Produksi") }
-                )
+                TAB_ADMIN.forEachIndexed { index, judul ->
+                    Tab(selected = selectedTab == index, onClick = { selectedTab = index }, text = { Text(judul) })
+                }
             }
 
             HorizontalPager(
@@ -226,7 +207,11 @@ fun AdminScreen(
                         isLoading = isLoading,
                         onRefresh = viewModel::loadStok
                     )
-                    1 -> CatatKeluarTab(
+                    1 -> ScanTab(
+                        namaPetugas = userProfile.name.ifBlank { "Admin Gudang" },
+                        aktif = pagerState.settledPage == 1
+                    )
+                    2 -> CatatKeluarTab(
                         stokList = stokList,
                         stokHijabList = stokHijabList,
                         modelList = modelList,
@@ -245,12 +230,12 @@ fun AdminScreen(
                             }
                         }
                     )
-                    2 -> StokHijabTab(
+                    3 -> StokHijabTab(
                         stokList = stokHijabList,
                         isLoading = false,
                         onRefresh = viewModel::loadStokHijab
                     )
-                    3 -> StokKainTab(
+                    4 -> StokKainTab(
                         stokKainList = stokKainList,
                         masterKainList = masterKainList,
                         warnaList = warnaList,
@@ -308,7 +293,7 @@ fun AdminScreen(
                         },
                         onLoadRiwayat = viewModel::loadRiwayatStokKain
                     )
-                    4 -> ProduksiHubTab(
+                    5 -> ProduksiHubTab(
                         modelList = modelList,
                         warnaList = warnaList,
                         stokKainList = stokKainList,
