@@ -1,5 +1,6 @@
 package com.yoki.zarqaproduction.data.repository
 
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.yoki.zarqaproduction.data.LiveCache
 import com.google.firebase.Firebase
@@ -8,10 +9,12 @@ import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.BatchProduksi
 import com.yoki.zarqaproduction.data.model.DetailUkuran
 import com.yoki.zarqaproduction.data.model.RejectAttribusi
+import com.yoki.zarqaproduction.data.model.KejadianKerja
+import com.yoki.zarqaproduction.data.model.buangPencatatanGanda
 import com.yoki.zarqaproduction.data.model.canonicalUkuran
+import com.yoki.zarqaproduction.data.model.tahapKerja
 import com.yoki.zarqaproduction.data.model.ukuranOrderIndex
 import kotlinx.coroutines.tasks.await
-import timber.log.Timber
 import java.util.Date
 
 data class HasilKerjaEntry(
@@ -37,38 +40,39 @@ data class HasilKerjaEntry(
 class HasilKerjaRepository {
 
     private val firestore = Firebase.firestore
-    private val completedStatuses = setOf("CUTTING_DONE", "JAHIT_DONE", "STEAM_DONE")
+    private val kunciPenugasan = mapOf("CUTTING_DONE" to "cutting", "JAHIT_DONE" to "jahit", "STEAM_DONE" to "steam")
 
     suspend fun getHasilKerja(uid: String, dari: Date, sampai: Date): Result<List<HasilKerjaEntry>> {
         return try {
             val startMs = dari.time
             val endMs   = sampai.time + 86_399_999L // akhir hari sampai
 
-            // Query 1: Dokumen yang di-update oleh user ini
-            val snapUpdated = LiveCache.get(
-                firestore.collectionGroup("riwayat_proses").whereEqualTo("updated_by_uid", uid)
-            )
-
-            // Query 2: Dokumen di mana reject di-attribusikan ke user ini (misal cacat jahit ditemukan saat steam)
-            val snapAttributed = try {
+            // Batch yang ditugaskan ke user ini, per tahap. Pekerjaannya bisa saja dicatat admin.
+            val batchSaya = kunciPenugasan.mapValues { (_, kunci) ->
                 LiveCache.get(
-                    firestore.collectionGroup("riwayat_proses").whereEqualTo("reject_attribusi.uid", uid)
-                )
-            } catch (e: Exception) {
-                Timber.w(e, "Gagal query reject_attribusi.uid, fallback ke empty")
-                null
+                    firestore.collection("batch_produksi").whereEqualTo("penugasan.$kunci.uid", uid)
+                ).documents.associateBy { it.id }
             }
 
-            // Gabungkan dokumen dan hapus duplikat berdasarkan document path
-            val allDocsMap = mutableMapOf<String, com.google.firebase.firestore.DocumentSnapshot>()
-            snapUpdated.documents.forEach { doc -> allDocsMap[doc.reference.path] = doc }
-            snapAttributed?.documents?.forEach { doc -> allDocsMap[doc.reference.path] = doc }
+            val riwayat = LiveCache.get(
+                firestore.collectionGroup("riwayat_proses")
+                    .whereGreaterThanOrEqualTo("timestamp", Timestamp(dari))
+                    .whereLessThanOrEqualTo("timestamp", Timestamp(Date(endMs)))
+                    .orderBy("timestamp", Query.Direction.DESCENDING)
+            ).documents.filter { it.tahap() != null }
 
-            // Filter tanggal di client
-            val filteredDocs = allDocsMap.values.filter { doc ->
-                val tsMs = doc.getTimestamp("timestamp")?.toDate()?.time ?: return@filter false
-                val statusKe = doc.getString("status_ke") ?: ""
-                tsMs in startMs..endMs && statusKe in completedStatuses
+            val filteredDocs = buangPencatatanGanda(riwayat) { doc ->
+                KejadianKerja(
+                    batchId = doc.reference.parent.parent?.id.orEmpty(),
+                    statusDari = doc.getString("status_dari").orEmpty(),
+                    statusKe = doc.getString("status_ke").orEmpty(),
+                    pencatatUid = doc.getString("updated_by_uid").orEmpty(),
+                    pcsBerhasil = doc.numberOrZero("pcs_berhasil").toInt()
+                )
+            }.filter { doc ->
+                doc.reference.parent.parent?.id in batchSaya.getValue(doc.tahap()!!) ||
+                    doc.getString("updated_by_uid") == uid ||
+                    doc.getString("reject_attribusi.uid") == uid
             }
 
             // Ambil batchId unik dari path dokumen
@@ -79,7 +83,8 @@ class HasilKerjaRepository {
             // Fetch batch docs untuk nama model
             val batchMap: Map<String, BatchProduksi> = batchIds.mapNotNull { id ->
                 val ref = firestore.collection("batch_produksi").document(id)
-                val doc = runCatching { ref.get(Source.CACHE).await() }.getOrNull()?.takeIf { it.exists() }
+                val doc = batchSaya.values.firstNotNullOfOrNull { it[id] }
+                    ?: runCatching { ref.get(Source.CACHE).await() }.getOrNull()?.takeIf { it.exists() }
                     ?: ref.get().await()
                 doc.toObject(BatchProduksi::class.java)?.copy(id = doc.id)
             }.associateBy { it.id }
@@ -100,7 +105,17 @@ class HasilKerjaRepository {
                 val batchId = doc.reference.parent.parent?.id ?: return@mapNotNull null
                 val batch = batchMap[batchId]
 
-                val updatedByUid = doc.getString("updated_by_uid") ?: ""
+                val tahap = doc.tahap() ?: return@mapNotNull null
+                // Upah ke petugas batch, bukan pencatatnya. Setoran parsial Steam sudah menyimpan
+                // petugasnya sendiri karena satu batch boleh dikerjakan beberapa orang.
+                val petugas = batch?.penugasan?.let {
+                    when (tahap) {
+                        "CUTTING_DONE" -> it.cutting
+                        "JAHIT_DONE" -> it.jahit
+                        else -> it.steam
+                    }
+                }?.uid?.takeIf { it.isNotBlank() && doc.getString("status_ke") != "STEAM_IN_PROGRESS" }
+                    ?: doc.getString("updated_by_uid").orEmpty()
                 val pcsBerhasilRaw = (doc.getLong("pcs_berhasil") ?: 0).toInt()
                 val pcsRejectRaw = (doc.getLong("pcs_reject") ?: 0).toInt()
 
@@ -114,23 +129,9 @@ class HasilKerjaRepository {
                     )
                 }
 
-                // Kalkulasi pcsBerhasil & pcsReject berdasarkan attribusi
-                val pcsBerhasil: Int
-                val pcsReject: Int
-
-                if (updatedByUid == uid && attribusi != null && attribusi.uid.isNotEmpty() && attribusi.uid != uid) {
-                    // Kasus A: User pencatat (Steam), tapi reject dialihkan ke orang lain (Jahit)
-                    pcsBerhasil = pcsBerhasilRaw
-                    pcsReject = 0
-                } else if (attribusi != null && attribusi.uid == uid && updatedByUid != uid) {
-                    // Kasus B: User penerima attribusi (Jahit), bukan pencatat setoran
-                    pcsBerhasil = 0
-                    pcsReject = pcsRejectRaw
-                } else {
-                    // Kasus C: User pencatat biasa (tanggung jawab sendiri)
-                    pcsBerhasil = pcsBerhasilRaw
-                    pcsReject = pcsRejectRaw
-                }
+                val pcsBerhasil = if (petugas == uid) pcsBerhasilRaw else 0
+                // Reject ditanggung yang dituju attribusi (misal cacat jahit ditemukan saat steam).
+                val pcsReject = if ((attribusi?.uid?.ifBlank { null } ?: petugas) == uid) pcsRejectRaw else 0
 
                 if (pcsBerhasil <= 0 && pcsReject <= 0) {
                     return@mapNotNull null
@@ -142,7 +143,7 @@ class HasilKerjaRepository {
                     .ifEmpty { doc.getDetailUkuran("detail_reject_ukuran") }
                 val tarif = batch?.let { it.model_id.ifBlank { it.model_hijab_id.orEmpty() } }?.let { modelId ->
                     val rates = tarifMap[modelId] ?: Triple(0.0, 0.0, 0.0)
-                    when (doc.getString("status_ke") ?: "") {
+                    when (tahap) {
                         "CUTTING_DONE" -> rates.first
                         "JAHIT_DONE" -> rates.second
                         "STEAM_DONE" -> rates.third
@@ -157,7 +158,7 @@ class HasilKerjaRepository {
                     kodeHexWarna    = batch?.kode_hex_warna,
                     kodeHexList     = batch?.kode_hex_list,
                     statusDari      = doc.getString("status_dari") ?: "",
-                    statusKe        = doc.getString("status_ke") ?: "",
+                    statusKe        = tahap,
                     pcsBerhasil     = pcsBerhasil,
                     pcsReject       = pcsReject,
                     detailUkuran    = detailUkuran,
@@ -195,7 +196,8 @@ class HasilKerjaRepository {
                         pcsReject       = 0,
                         detailUkuran    = listOf(DetailUkuran(ukuran = ukuran, jumlah_pcs = pcs)),
                         detailReject    = emptyList(),
-                        tarifPerPcs     = doc.numberOrZero("tarif_steam_snapshot"),
+                        tarifPerPcs     = doc.numberOrZero("tarif_steam_snapshot").takeIf { it > 0 }
+                            ?: tarifMap[doc.getString("model_id")]?.third ?: 0.0,
                         namaCutting     = null,
                         namaJahit       = null,
                         namaSteam       = doc.getString("nama"),
@@ -275,6 +277,9 @@ class HasilKerjaRepository {
             }
         }
     }
+
+    private fun com.google.firebase.firestore.DocumentSnapshot.tahap(): String? =
+        tahapKerja(getString("tipe"), getString("status_dari").orEmpty(), getString("status_ke").orEmpty())
 
     private fun com.google.firebase.firestore.DocumentSnapshot.getDetailUkuran(field: String): List<DetailUkuran> {
         @Suppress("UNCHECKED_CAST")

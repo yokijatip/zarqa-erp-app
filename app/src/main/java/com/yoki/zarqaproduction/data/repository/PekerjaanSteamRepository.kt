@@ -7,8 +7,10 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.firestore
 import com.yoki.zarqaproduction.data.model.PekerjaanSteam
+import com.yoki.zarqaproduction.data.model.PembayaranPeriode
 import com.yoki.zarqaproduction.data.model.SteamDashboard
 import com.yoki.zarqaproduction.data.model.SteamDay
+import com.yoki.zarqaproduction.data.model.tercakupPembayaran
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
 import java.time.DayOfWeek
@@ -131,7 +133,7 @@ class PekerjaanSteamRepository {
     }
 
     suspend fun dashboardByUser(uid: String, now: Instant = Instant.now()): Result<SteamDashboard> = try {
-        val jobs = listByUser(uid).getOrThrow()
+        val jobs = isiTarifKosong(listByUser(uid).getOrThrow())
         val payments = LiveCache.get(firestore.collection("pembayaran_gaji").whereEqualTo("karyawan_uid", uid))
             .documents
             .filter { document ->
@@ -141,7 +143,7 @@ class PekerjaanSteamRepository {
             .mapNotNull { document ->
                 val start = parseInstant(document.get("periode_start")) ?: return@mapNotNull null
                 val end = parseInstant(document.get("periode_end")) ?: return@mapNotNull null
-                if (end.isBefore(start)) null else start..end
+                PembayaranPeriode(start, end, document.getTimestamp("created_at")?.toDate()?.toInstant())
             }
 
         val zone = ZoneId.systemDefault()
@@ -162,7 +164,7 @@ class PekerjaanSteamRepository {
         }
         fun isPaid(job: PekerjaanSteam): Boolean {
             val time = instant(job) ?: return false
-            return payments.any { period -> !time.isBefore(period.start) && !time.isAfter(period.endInclusive) }
+            return payments.any { tercakupPembayaran(time, it) }
         }
 
         val todayJobs = jobs.filter { instant(it)?.atZone(zone)?.toLocalDate() == today }
@@ -197,6 +199,16 @@ class PekerjaanSteamRepository {
     } catch (e: Exception) {
         Timber.e(e, "Gagal menghitung ringkasan pekerjaan Steam")
         Result.failure(e)
+    }
+
+    /** Dicatat saat model belum punya tarif: pakai tarif model sekarang, sama dengan web. */
+    private suspend fun isiTarifKosong(jobs: List<PekerjaanSteam>): List<PekerjaanSteam> {
+        fun kosong(job: PekerjaanSteam) = (job.tarif_steam_snapshot ?: 0.0) <= 0.0
+        if (jobs.none(::kosong)) return jobs
+        val tarif = listOf("model_baju", "model_hijab")
+            .flatMap { LiveCache.get(firestore.collection(it)).documents }
+            .associate { it.id to numberAsDouble(it.get("tarif_steam")) }
+        return jobs.map { if (kosong(it)) it.copy(tarif_steam_snapshot = tarif[it.model_id]) else it }
     }
 
     private fun parseInstant(value: Any?): Instant? = when (value) {
