@@ -24,6 +24,13 @@ class GajiTest {
     }
 
     @Test
+    fun pekerjaanSaatHalamanGajiTerbukaBelumDibayar() {
+        val slip = PembayaranPeriode(tgl(1), tgl(31), dibuat = tgl(15), dihitungSampai = tgl(13))
+        assertTrue(tercakupPembayaran(tgl(13), slip))
+        assertFalse(tercakupPembayaran(tgl(14), slip))
+    }
+
+    @Test
     fun batasPeriodeTetapBerlaku() {
         val p = PembayaranPeriode(tgl(5), tgl(10), dibuat = tgl(20))
         assertFalse(tercakupPembayaran(tgl(4), p))
@@ -45,6 +52,8 @@ class GajiTest {
         assertEquals("CUTTING_DONE", tahapKerja(null, "CUTTING_IN_PROGRESS", "CUTTING_DONE"))
         assertNull(tahapKerja("edit_kuantitas", "JAHIT_DONE", "JAHIT_DONE"))
         assertNull(tahapKerja("status_update", "CUTTING_DONE", "CUTTING_DONE"))
+        assertNull(tahapKerja("status_update", "JAHIT_DONE", "COMPLETED"))
+        assertNull(tahapKerja("status_update", "JAHIT_DONE", "STEAM_IN_PROGRESS"))
         assertNull(tahapKerja("setor_proses", "JAHIT_IN_PROGRESS", "JAHIT_IN_PROGRESS"))
     }
 

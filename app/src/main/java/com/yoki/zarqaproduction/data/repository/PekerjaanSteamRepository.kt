@@ -143,7 +143,10 @@ class PekerjaanSteamRepository {
             .mapNotNull { document ->
                 val start = parseInstant(document.get("periode_start")) ?: return@mapNotNull null
                 val end = parseInstant(document.get("periode_end")) ?: return@mapNotNull null
-                PembayaranPeriode(start, end, document.getTimestamp("created_at")?.toDate()?.toInstant())
+                PembayaranPeriode(
+                    start, end, document.getTimestamp("created_at")?.toDate()?.toInstant(),
+                    parseInstant(document.get("dihitung_sampai"))
+                )
             }
 
         val zone = ZoneId.systemDefault()
